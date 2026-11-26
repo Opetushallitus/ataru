@@ -724,11 +724,26 @@
 (reg-event-fx
   :editor/refresh-form-used-in-hakus
   (fn [_ [_ form-key]]
+    {:http     {:method              :get
+                :path                (str "/lomake-editori/api/tarjonta/haku?form-key=" form-key)
+                :handler-or-dispatch :editor/handle-refresh-form-used-in-hakus
+                :handler-args        {:form-key form-key}
+                :skip-parse-times?   true}
+     :dispatch-n [(when (some? form-key)
+                    [:editor/refresh-hakuaika-alkanut form-key])]}))
+
+(reg-event-db
+  :editor/handle-refresh-hakuaika-alkanut
+  (fn [db [_ response args]]
+    (assoc-in db [:editor :hakuaika-alkanut (:form-key args)] (boolean (:hakuaika-alkanut response)))))
+
+(reg-event-fx
+  :editor/refresh-hakuaika-alkanut
+  (fn [_ [_ form-key]]
     {:http {:method              :get
-            :path                (str "/lomake-editori/api/tarjonta/haku?form-key=" form-key)
-            :handler-or-dispatch :editor/handle-refresh-form-used-in-hakus
-            :handler-args        {:form-key form-key}
-            :skip-parse-times?   true}}))
+            :path                (str "/lomake-editori/api/forms/" form-key "/hakuaika-alkanut")
+            :handler-or-dispatch :editor/handle-refresh-hakuaika-alkanut
+            :handler-args        {:form-key form-key}}}))
 
 (reg-event-fx
   :editor/select-form

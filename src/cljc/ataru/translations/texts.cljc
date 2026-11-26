@@ -1451,6 +1451,9 @@
    :hakeminen-tunnistautuneena-allowed-on-form               {:fi "Lomakkeella voi hakea tunnistautuneena"
                                                               :sv "SV: Lomakkeella voi hakea tunnistautuneena"
                                                               :en "EN: Lomakkeella voi hakea tunnistautuneena"}
+   :hakeminen-tunnistautuneena-hakuaika-alkanut              {:fi "Lomaketta käyttävän haun hakuaika on alkanut, joten vain rekisterinpitäjä voi muuttaa asetusta."
+                                                              :sv "SV: Lomaketta käyttävän haun hakuaika on alkanut, joten vain rekisterinpitäjä voi muuttaa asetusta."
+                                                              :en "EN: Lomaketta käyttävän haun hakuaika on alkanut, joten vain rekisterinpitäjä voi muuttaa asetusta."}
    :lomakkeeseen-liittyy-maksutoiminto                       {:fi "Lomakkeeseen liittyy maksutoiminto"}
    :maksutyyppi-tutu-radio                                   {:fi "TUTU (käsittelymaksu ja päätösmaksu)"}
    :kasittelymaksu-input                                     {:fi "Käsittelymaksu (€) *"}

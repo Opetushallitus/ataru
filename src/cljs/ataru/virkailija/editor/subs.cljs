@@ -384,6 +384,22 @@
     (select-keys form [:locked :locked-by :lock-state])))
 
 (re-frame/reg-sub
+  :editor/hakuaika-alkanut?
+  (fn [db _]
+    (let [form-key (get-in db [:editor :selected-form-key])]
+      (true? (get-in db [:editor :hakuaika-alkanut form-key])))))
+
+(re-frame/reg-sub
+  :editor/allow-hakeminen-tunnistautuneena-locked-by-hakuaika?
+  (fn [db _]
+    ;; Lukittu myös, kunnes hakuajan tila on haettu. Tallennuksen tarkistus on backendissä.
+    (let [form-key         (get-in db [:editor :selected-form-key])
+          hakuaika-alkanut (get-in db [:editor :hakuaika-alkanut form-key])
+          superuser?       (get-in db [:editor :user-info :superuser?])]
+      (and (not superuser?)
+           (not (false? hakuaika-alkanut))))))
+
+(re-frame/reg-sub
   :editor/form-locked?
   (fn [_ _]
     (re-frame/subscribe [:editor/selected-form]))

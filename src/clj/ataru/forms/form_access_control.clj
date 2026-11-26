@@ -11,6 +11,7 @@
     [ataru.tarjonta.haku :as haku]
     [ataru.forms.form-payment-info :as payment-info]
     [ataru.kk-application-payment.utils :as payment-utils]
+    [ataru.time :as time]
     [taoensso.timbre :as log]))
 
 (def synthetic-application-permalock-user "synteettinen_hakemus")
@@ -104,6 +105,44 @@
       (throw (Exception. (str "Duplicate element id in form (" (:key form) "): " (pr-str (keep #(when (< 1 (second %)) (first %))
                                                                              (frequencies @form-element-ids)))))))))
 
+(defn- hakuaika-alkanut-hakuajoissa?
+  [now hakuajat]
+  (boolean (some #(not (time/after? (:start %) now)) hakuajat)))
+
+(defn hakuaika-alkanut?
+  "Palauttaa true, jos jonkin lomaketta käyttävän haun tai sen hakukohteen hakuaika on
+  alkanut. Hakuaika katsotaan alkaneeksi myös sen päätyttyä. Jatkuvan haun alkaminen
+  sisältyy haun hakuaikoihin. Hakukohteet haetaan vain, jos minkään haun hakuaika ei
+  ole alkanut."
+  [tarjonta-service form-key]
+  (let [now  (time/now)
+        haut (tarjonta-protocol/hakus-by-form-key tarjonta-service form-key)]
+    (boolean
+      (or (some #(hakuaika-alkanut-hakuajoissa? now (:hakuajat %)) haut)
+          (when-let [hakukohde-oids (seq (mapcat :hakukohteet haut))]
+            (some #(hakuaika-alkanut-hakuajoissa? now (:hakuajat %))
+                  (tarjonta-protocol/get-hakukohteet tarjonta-service hakukohde-oids)))))))
+
+(defn- allow-hakeminen-tunnistautuneena?
+  [form]
+  (boolean (get-in form [:properties :allow-hakeminen-tunnistautuneena])))
+
+(defn- check-allow-hakeminen-tunnistautuneena-change
+  "Estää tunnistautuneena hakeutumisen asetuksen muuttamisen, kun lomaketta käyttävän
+  haun hakuaika on alkanut. Rekisterinpitäjä voi muuttaa asetusta aina. Lomakkeelle
+  ilman hakuja asetusta voi aina muuttaa."
+  [form session tarjonta-service]
+  (when-not (-> session :identity :superuser)
+    ;; Tallennus kohdistuu :id:n lomakkeeseen, joten aiempi versio haetaan ensisijaisesti
+    ;; sillä eikä pyynnön :key-arvolla.
+    (when-let [previous-version (cond (some? (:id form))  (form-store/fetch-latest-version (:id form))
+                                      (some? (:key form)) (form-store/fetch-by-key (:key form)))]
+      (when (and (not= (allow-hakeminen-tunnistautuneena? previous-version)
+                       (allow-hakeminen-tunnistautuneena? form))
+                 (hakuaika-alkanut? tarjonta-service (:key previous-version)))
+        (throw (user-feedback-exception
+                "Tunnistautuneena hakeutumisen asetusta ei voi muuttaa hakuajan alettua."))))))
+
 (defn post-form [form session tarjonta-service organization-service audit-logger]
   (let [organization-oids (map :oid (get-organizations-with-edit-rights session))
         first-org-oid     (first organization-oids)
@@ -115,6 +154,7 @@
      tarjonta-service
      organization-service
      (fn []
+       (check-allow-hakeminen-tunnistautuneena-change form session tarjonta-service)
        (form-store/create-form-or-increment-version!
         (assoc
          form-with-org
