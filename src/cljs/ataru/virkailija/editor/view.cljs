@@ -376,11 +376,9 @@
   []
   (let [id                      "toggle-allow-hakeminen-tunnistautuneena"
         current-value           @(subscribe [:editor/allow-hakeminen-tunnistautuneena?])
-        superuser?              @(subscribe [:editor/superuser?])
         locked-by-hakuaika?     @(subscribe [:editor/allow-hakeminen-tunnistautuneena-locked-by-hakuaika?])
         hakuaika-alkanut?       @(subscribe [:editor/hakuaika-alkanut?])
         disabled?               (or @(subscribe [:editor/form-locked?])
-                                    (not superuser?)
                                     locked-by-hakuaika?)]
     [:div
      [:div.editor-form__checkbox-with-label
