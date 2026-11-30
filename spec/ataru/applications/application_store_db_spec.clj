@@ -584,6 +584,67 @@
               (store/get-application-hakukohde-reviews application-key-2)))))
 
 
+(defn- init-siirtotiedosto-application!
+  "Tallentaa hakemusmaksuvapautuslomakkeelle hakemuksen ja palauttaa sen id:n ja avaimen."
+  []
+  (let [application-id (unit-test-db/init-db-fixture form-fixtures/payment-exemption-test-form
+                                                     fixtures/application-with-hakemusmaksu-exemption
+                                                     [])]
+    {:id  application-id
+     :key (find-application-key-by-id application-id)}))
+
+(defn- mark-permit-check-inherited!
+  "Merkitsee hakemuksen oleskelulupatarkastuksen organisaatioon kirjatuksi ja toiselta hakemukselta periytyneeksi."
+  [application-key inherited-from-application-key]
+  (jdbc/with-db-transaction [conn {:datasource (db/get-datasource :db)}]
+    (jdbc/update! conn :kk_application_payment_permit_checks
+                  {:organization_oid               "1.2.246.562.10.00000000001"
+                   :inherited_from_application_key inherited-from-application-key
+                   :inherited_time                 (java.sql.Timestamp. (System/currentTimeMillis))}
+                  ["application_key = ?" application-key])))
+
+(describe "siirtotiedosto-applications-for-ids"
+  (tags :unit :siirtotiedosto)
+
+  (it "returns nil permit check when the application has no residence permit check"
+    (let [{:keys [id]} (init-siirtotiedosto-application!)
+          applications (store/siirtotiedosto-applications-for-ids [id])]
+      (should= 1 (count applications))
+      (should-contain :kkApplicationPaymentPermitCheck (first applications))
+      (should-be-nil (:kkApplicationPaymentPermitCheck (first applications)))))
+
+  (it "returns the residence permit check of the application"
+    (let [{:keys [id key]} (init-siirtotiedosto-application!)
+          _                (unit-test-db/save-permit-check-to-db! {:application-key          key
+                                                                   :attachment-key           "continuous-residence-permit-front"
+                                                                   :found-in-migri           true
+                                                                   :permit-valid-until       "2025-04-14"
+                                                                   :payment-obligation-basis "obligated-other"
+                                                                   :other-reason             "Selittävä teksti"})
+          _                (mark-permit-check-inherited! key "1.2.246.562.11.00000000000000000001")
+          permit-check     (-> (store/siirtotiedosto-applications-for-ids [id])
+                               first
+                               :kkApplicationPaymentPermitCheck)]
+      (should= {:attachmentKey                "continuous-residence-permit-front"
+                :foundInMigri                 true
+                :permitValidUntil             "2025-04-14"
+                :paymentObligationBasis       "obligated-other"
+                :paymentObligationOtherReason "Selittävä teksti"
+                :virkailijaOid                unit-test-db/permit-check-virkailija-oid
+                :organizationOid              "1.2.246.562.10.00000000001"
+                :inheritedFromApplicationKey  "1.2.246.562.11.00000000000000000001"}
+               (select-keys permit-check [:attachmentKey
+                                          :foundInMigri
+                                          :permitValidUntil
+                                          :paymentObligationBasis
+                                          :paymentObligationOtherReason
+                                          :virkailijaOid
+                                          :organizationOid
+                                          :inheritedFromApplicationKey]))
+      (should-not-be-nil (:checkedTime permit-check))
+      (should-not-be-nil (:inheritedTime permit-check))
+      (should-contain :modifiedTime permit-check))))
+
 (def ^:dynamic *tutu-application-key-1* (atom nil))
 (def ^:dynamic *tutu-application-key-2* (atom nil))
 (def ^:dynamic *tutu-application-key-3* (atom nil))
