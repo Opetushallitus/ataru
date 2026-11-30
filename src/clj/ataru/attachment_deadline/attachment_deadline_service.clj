@@ -54,9 +54,12 @@
 
 (defn- attachment-deadline-disabled-for-haku?
   [ohjausparametrit haku]
-  (and (contains? #{constants/hakutapa-jatkuva-haku constants/hakutapa-joustava-haku}
-                  (first (s/split (or (:hakutapa-uri haku) "") #"#")))
-       (-> ohjausparametrit :liitteidenMuokkausIlmanTakarajaa ->boolean true?)))
+  (let [kohdejoukko (first (s/split (or (:kohdejoukko-uri haku) "") #"#"))]
+    (and (not (s/blank? kohdejoukko))
+         (not= "haunkohdejoukko_12" kohdejoukko)
+         (contains? #{constants/hakutapa-jatkuva-haku constants/hakutapa-joustava-haku}
+                    (first (s/split (or (:hakutapa-uri haku) "") #"#")))
+         (-> ohjausparametrit :liitteidenMuokkausIlmanTakarajaa ->boolean true?))))
 
 (defn- get-attachment-deadline-days
   [ohjausparametrit]
