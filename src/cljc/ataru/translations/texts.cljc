@@ -567,7 +567,7 @@
                                                  :sv "Ansökan kan inte skickas: Ansökningstiden eller deadline för bilagor har utgått"
                                                  :en "Application cannot be submitted: Application period has ended or deadline for submitting attachments has passed"}
    :attachment-deadline-passed                  {:fi "Hakemuksen tallentaminen epäonnistui, koska liitteiden palautusaika on päättynyt."
-                                                 :sv "Ansökan kunde inte sparas eftersom tiden för att lämna in bilagor har gått ut."
+                                                 :sv "Ansökan kunde inte sparas eftersom tidsfristen för att lämna in bilagor har gått ut."
                                                  :en "The application could not be saved because the deadline for submitting attachments has passed."}
    :inactivated                                 {:fi "Hakemuksesi on peruttu."
                                                  :sv "Din ansökning har annullerats."
