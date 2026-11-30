@@ -20,6 +20,11 @@
 (def hakuajat {:uniques #{hakuaika} :by-oid {}})
 (def attachment {:id "liite" :fieldClass "formField" :fieldType "attachment"})
 
+(defn- test-haku [hakutapa]
+  {:oid "test-haku"
+   :hakutapa-uri hakutapa
+   :kohdejoukko-uri "haunkohdejoukko_23#1"})
+
 (defn- deadline-service [parametrit]
   (service/->AttachmentDeadlineService
    (reify OhjausparametritService
@@ -41,7 +46,7 @@
           (for [hakutapa ["hakutapa_03" "hakutapa_03#1" "hakutapa_04" "hakutapa_04#1"]]
             (it (str "allows attachment editing after the default deadline: " hakutapa)
                 (let [service (deadline-service {:liitteidenMuokkausIlmanTakarajaa true})
-                      haku {:oid "test-haku" :hakutapa-uri hakutapa}]
+                      haku (test-haku hakutapa)]
                   (should= true (deadline/attachment-deadline-disabled? service haku))
                   (should= nil (attachment-deadline service haku))
                   (should= false (cannot-edit? service haku attachment))
@@ -60,14 +65,14 @@
           (for [hakutapa ["hakutapa_01#1" "hakutapa_02#1" "hakutapa_05#1" "hakutapa_06#1"]]
             (it (str "preserves the default deadline for other application types: " hakutapa)
                 (let [service (deadline-service {:liitteidenMuokkausIlmanTakarajaa true})
-                      haku {:oid "test-haku" :hakutapa-uri hakutapa}]
+                      haku (test-haku hakutapa)]
                   (should= false (deadline/attachment-deadline-disabled? service haku))
                   (should= (c/to-long (t/plus end (t/days 14)))
                            (c/to-long (attachment-deadline service haku))))))
 
           (it "does not treat unavailable parameters as an explicit unlimited deadline"
               (let [service (deadline-service nil)
-                    haku {:oid "test-haku" :hakutapa-uri "hakutapa_03"}]
+                    haku (test-haku "hakutapa_03")]
                 (should= false (deadline/attachment-deadline-disabled? service haku))
                 (should= (c/to-long (t/plus end (t/days 14)))
                          (c/to-long (attachment-deadline service haku)))))
@@ -79,7 +84,7 @@
                                :liitteidenMuokkauksenHakemuskohtainenTakarajaPaivaa 7}]]
             (it (str "preserves explicitly configured deadlines: " parametrit)
                 (let [service (deadline-service parametrit)
-                      haku {:oid "test-haku" :hakutapa-uri "hakutapa_04"}]
+                      haku (test-haku "hakutapa_04")]
                   (should= false (deadline/attachment-deadline-disabled? service haku))
                   (should-not= nil (attachment-deadline service haku))
                   (should= true (cannot-edit? service haku attachment)))))
@@ -89,7 +94,7 @@
             (it (str "uses the explicit flag even with a legacy deadline: " hakutapa " " value)
                 (let [service (deadline-service {:liitteidenMuokkausIlmanTakarajaa value
                                                 :PH_LMT {:value 7}})
-                      haku {:oid "test-haku" :hakutapa-uri hakutapa}]
+                      haku (test-haku hakutapa)]
                   (should= true (deadline/attachment-deadline-disabled? service haku))
                   (should= nil (attachment-deadline service haku)))))
 
@@ -100,16 +105,41 @@
                            {:liitteidenMuokkausIlmanTakarajaa "false"}]]
             (it (str "preserves the default without an enabled flag: " hakutapa " " parametrit)
                 (let [service (deadline-service parametrit)
-                      haku {:oid "test-haku" :hakutapa-uri hakutapa}]
+                      haku (test-haku hakutapa)]
                   (should= false (deadline/attachment-deadline-disabled? service haku))
                   (should= (c/to-long (t/plus end (t/days 14)))
                            (c/to-long (attachment-deadline service haku))))))
 
-          (it "does not consider a disabled deadline passed in application payment processing"
-              (let [service (deadline-service {:liitteidenMuokkausIlmanTakarajaa true})
-                    haku {:oid "test-haku"
-                          :hakutapa-uri "hakutapa_04"
-                          :hakuajat [{:end (c/to-long end)}]}]
-                (should= true
-                         (#'payment/time-is-before-some-attachment-deadlines?
-                          service start haku now)))))
+          (for [hakutapa ["hakutapa_03#1" "hakutapa_04#1"]
+                kohdejoukko [nil "" "haunkohdejoukko_12" "haunkohdejoukko_12#1"]]
+            (it (str "ignores the unlimited flag for kk or missing target groups: " hakutapa " " kohdejoukko)
+                (let [service (deadline-service {:liitteidenMuokkausIlmanTakarajaa true})
+                      haku (assoc (test-haku hakutapa) :kohdejoukko-uri kohdejoukko)]
+                  (should= false (deadline/attachment-deadline-disabled? service haku))
+                  (should= (c/to-long (t/plus end (t/days 14)))
+                           (c/to-long (attachment-deadline service haku)))
+                  (should= true (cannot-edit? service haku attachment)))))
+
+          (for [hakutapa ["hakutapa_03#1" "hakutapa_04#1"]
+                kohdejoukko ["haunkohdejoukko_11" "haunkohdejoukko_11#1"
+                            "haunkohdejoukko_23" "haunkohdejoukko_23#1"]]
+            (it (str "allows unlimited editing for non-kk target groups: " hakutapa " " kohdejoukko)
+                (let [service (deadline-service {:liitteidenMuokkausIlmanTakarajaa true})
+                      haku (assoc (test-haku hakutapa) :kohdejoukko-uri kohdejoukko)]
+                  (should= true (deadline/attachment-deadline-disabled? service haku))
+                  (should= nil (attachment-deadline service haku)))))
+
+          (for [hakutapa ["hakutapa_03#1" "hakutapa_04#1"]
+                hakuaika [{:end (c/to-long end)} {}]]
+            (it (str "keeps payment deadlines despite an unlimited flag in kk haku: " hakutapa " " hakuaika)
+                (let [service (deadline-service {:liitteidenMuokkausIlmanTakarajaa true})
+                      haku (assoc (test-haku hakutapa)
+                                  :kohdejoukko-uri "haunkohdejoukko_12#1"
+                                  :hakuajat [hakuaika])]
+                  (with-redefs [config/config {:public-config {:attachment-modify-grace-period-days 14}}]
+                    (should= true
+                             (#'payment/time-is-before-some-attachment-deadlines?
+                              service start haku (t/plus start (t/days 1))))
+                    (should= false
+                             (#'payment/time-is-before-some-attachment-deadlines?
+                              service start haku now)))))))
