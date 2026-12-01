@@ -2784,9 +2784,9 @@
    :payment-not-obligated                                    {:fi "Hakija ei ole maksuvelvollinen"
                                                               :sv "SV: Hakija ei ole maksuvelvollinen"
                                                               :en "EN: Hakija ei ole maksuvelvollinen"}
-   :tutkinnot                                                {:fi "Tutkintotiedot Koski-palvelusta (beta)"
-                                                              :sv "Examensuppgifter från Koski-tjänsten (beta)"
-                                                              :en "Degree information from the Koski service (beta)"}
+   :tutkinnot                                                {:fi "Tutkintotiedot Koski-palvelusta"
+                                                              :sv "Examensuppgifter från Koski-tjänsten"
+                                                              :en "Degree information from the Koski service"}
    :koski-originated-tutkinto-tag-first-row                  {:fi "Tutkinnon tiedot haettu"
                                                               :sv "Examensuppgifterna har hämtats"
                                                               :en "Degree information retrieved"}
