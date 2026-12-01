@@ -99,6 +99,6 @@ test.describe('Lomake-editori Yleiset asetukset -osio', () => {
   test('Lomaketyypin muuttamiseen tarvitaan rekisterinpitäjän oikeudet', async () => {
     const lomaketyyppiSelect = haeLomaketyyppiSelect(page)
 
-    await expect(lomaketyyppiSelect).toBeHidden()
+    await expect(lomaketyyppiSelect).toBeDisabled()
   })
 })
