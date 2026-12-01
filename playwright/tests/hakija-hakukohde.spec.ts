@@ -145,9 +145,11 @@ test('hakukohteen hakutermien syöttäminen palauttaa oikeat hakutulokset', asyn
 test('hakutuloksilla on Lue lisää -linkit toteutusten tietoihin', async () => {
   const linkit = getSearchHits(page).getByRole('link', { name: /^Lue lisää/ })
   await expect(linkit).toHaveCount(3)
-  await expect(getSearchHits(page).nth(0)).toHaveAccessibleName(
-    'Testihakukohde 1 – Koulutuskeskus Sedu, Ilmajoki, Ilmajoentie Koulutuskoodi A | Tutkintonimike A | Tarkenne A'
-  )
+  await expect(
+    getSearchHits(page)
+      .nth(1)
+      .locator('.application__search-hit-hakukohde-row--select-button')
+  ).toHaveAccessibleName(/^Lisää hakukohde: Testihakukohde 2 – /)
   const nimet = ['Testihakukohde 1', 'Testihakukohde 2', 'Testihakukohde 3']
   for (let i = 0; i < nimet.length; i++) {
     const nimi = nimet[i]
@@ -175,9 +177,11 @@ test('nuolinäppäimet siirtävät fokuksen hakutuloksen Lue lisää -linkistä 
   await page.keyboard.press('ArrowUp')
   await expect(lisaaPainike(1)).toBeFocused()
 
+  // Valitun hakukohteen rivillä ei ole Lisää-painiketta, joten
+  // nuolinavigointi pysähtyy sen Lue lisää -linkkiin.
   await linkit.nth(1).focus()
   await page.keyboard.press('ArrowUp')
-  await expect(getSearchHits(page).nth(0)).toBeFocused()
+  await expect(linkit.nth(0)).toBeFocused()
 })
 
 test('hakutulosten tarkentaminen ja hakukohteen lisääminen valittuihin', async () => {
