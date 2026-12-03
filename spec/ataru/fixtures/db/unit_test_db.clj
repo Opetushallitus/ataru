@@ -152,7 +152,7 @@
 
 (defn init-oppija-session-to-db
   [ticket data]
-  (oss/persist-session! (oss/generate-new-random-key) ticket data))
+  (oss/persist-session! (oss/generate-new-random-key) ticket data "test-browser"))
 
 (defn clear-database []
                      (ataru-db/clear-db! :db (get-in config [:db :schema])))
