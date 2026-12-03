@@ -388,8 +388,10 @@
 (defn add-application [new-application applied-hakukohteet form session audit-logger oppija-session]
   (jdbc/with-db-transaction [conn {:datasource (db/get-datasource :db)}]
     (let [selection-id                         (:selection-id new-application)
-          virkailija-oid                       (when-let [secret (:virkailija-secret new-application)]
-                           (get-virkailija-oid-for-create-secret conn secret))
+          virkailija-session-edit              (:virkailija-session-edit new-application)
+          virkailija-oid                       (or (:oid virkailija-session-edit)
+                                                   (when-let [secret (:virkailija-secret new-application)]
+                                                     (get-virkailija-oid-for-create-secret conn secret)))
           {:keys [id key] :as new-application} (add-new-application-version
                                                 (update new-application :answers (partial mapv remove-null-bytes-from-answer))
                                                 true
@@ -405,6 +407,7 @@
                      {:new       new-application
                       :operation audit-log/operation-new
                       :session   session
+                      :oid       virkailija-oid
                       :id        {:email (util/extract-email new-application)}})
       (queries/yesql-add-application-event<! {:application_key          key
                                               :event_type               (if (some? virkailija-oid)
@@ -412,7 +415,7 @@
                                                                           "received-from-applicant")
                                               :new_review_state         nil
                                               :virkailija_oid           virkailija-oid
-                                              :virkailija_organizations nil
+                                              :virkailija_organizations (:organizations virkailija-session-edit)
                                               :hakukohde                nil
                                               :review_key               nil}
                                              connection)
@@ -527,21 +530,34 @@
 
 (defn update-application
   "Tallentaa hakemuksesta uuden version. Muokkaaja tunnistetaan hakijan salaisuudesta, virkailijan
-   salaisuudesta tai oppijan sessiopohjaisessa muokkauksessa avaimesta :oppija-edit-key, jonka
-   hakemuspalvelu asettaa vasta tarkistettuaan, että hakemus kuuluu kirjautuneelle oppijalle."
-  [{:keys [secret virkailija-secret oppija-edit-key selection-id] :as new-application} applied-hakukohteet form session audit-logger oppija-session]
+   salaisuudesta tai sessiopohjaisessa muokkauksessa avaimista :oppija-edit-key ja :virkailija-session-edit,
+   jotka hakemuspalvelu asettaa vasta tarkistettuaan oppijan tai virkailijan oikeuden hakemukseen."
+  [{:keys [secret virkailija-secret oppija-edit-key virkailija-session-edit selection-id] :as new-application} applied-hakukohteet form session audit-logger oppija-session]
   {:pre [(or (not-blank? secret)
              (not-blank? virkailija-secret)
-             (not-blank? oppija-edit-key))]}
+             (not-blank? oppija-edit-key)
+             (some? virkailija-session-edit))]}
   (jdbc/with-db-transaction [conn {:datasource (db/get-datasource :db)}]
     (let [updated-by-applicant?            (or (not-blank? secret)
                                                (not-blank? oppija-edit-key))
-          [virkailija-oid rewrite-secret?] (if updated-by-applicant?
+          [virkailija-oid rewrite-secret?] (cond
+                                             updated-by-applicant?
                                              [nil nil]
+
+                                             (some? virkailija-session-edit)
+                                             [(:oid virkailija-session-edit) (boolean (:rewrite? virkailija-session-edit))]
+
+                                             :else
                                              (if-let [oid (get-virkailija-oid-for-rewrite-secret conn virkailija-secret)]
                                                [oid true]
                                                [(get-virkailija-oid-for-update-secret conn virkailija-secret) false]))
           old-application                  (cond
+                                             ; Uudelleenkirjoituksessa hakemuksen henkilö jätetään pois kuten
+                                             ; salaisuuteen perustuvassa uudelleenkirjoituksessa.
+                                             (some? virkailija-session-edit)
+                                             (cond-> (get-latest-version-by-key-and-lock-for-update (:key new-application) conn)
+                                               rewrite-secret? (dissoc :person-oid))
+
                                              rewrite-secret?
                                              (get-latest-version-for-virkailija-edit-and-lock-for-rewrite virkailija-secret conn)
 
@@ -582,7 +598,7 @@
                                                                           "updated-by-virkailija")
                                               :new_review_state         nil
                                               :virkailija_oid           virkailija-oid
-                                              :virkailija_organizations nil
+                                              :virkailija_organizations (:organizations virkailija-session-edit)
                                               :hakukohde                nil
                                               :review_key               nil}
                                              {:connection conn})
@@ -911,12 +927,12 @@
            first
            ->kebab-case-kw))
 
-(defn get-latest-application-by-key-for-oppija
-  "Hakemuksen viimeisin versio oppijan sessiopohjaista muokkausta varten. Kutsujan vastuulla on
-   tarkistaa, että hakemus kuuluu kirjautuneelle oppijalle."
+(defn get-latest-application-by-key-for-edit
+  "Hakemuksen viimeisin versio oppijan tai virkailijan sessiopohjaista muokkausta varten. Kutsujan
+   vastuulla on tarkistaa oppijan tai virkailijan oikeus hakemukseen."
   [application-key]
   (when-let [application (->> (exec-db :db
-                                       queries/yesql-get-latest-application-by-key-for-oppija
+                                       queries/yesql-get-latest-application-by-key-for-edit
                                        {:application_key application-key})
                               (first)
                               (unwrap-application))]
@@ -925,10 +941,14 @@
         (assoc :application-hakukohde-reviews (get-application-hakukohde-reviews (:key application))))))
 
 (defn get-latest-version-of-application-for-edit
-  [rewrite? {:keys [secret virkailija-secret oppija-edit-key]}]
+  [rewrite? {:keys [key secret virkailija-secret oppija-edit-key virkailija-session-edit]}]
   (cond
+    (some? virkailija-session-edit)
+    (cond-> (get-latest-application-by-key-for-edit key)
+      rewrite? (dissoc :person-oid))
+
     oppija-edit-key
-    (get-latest-application-by-key-for-oppija oppija-edit-key)
+    (get-latest-application-by-key-for-edit oppija-edit-key)
 
     secret
     (get-latest-application-by-secret secret)

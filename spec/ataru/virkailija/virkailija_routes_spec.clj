@@ -1,5 +1,7 @@
 (ns ataru.virkailija.virkailija-routes-spec
   (:require [ataru.applications.application-service :as application-service]
+            [ataru.feature-config :as fc]
+            [ataru.virkailija.authentication.virkailija-session-handoff :as handoff]
             [ataru.applications.field-deadline :as field-deadline]
             [ataru.background-job.job :as job]
             [ataru.cache.cache-service :as cache-service]
@@ -1370,6 +1372,67 @@
 (def ^:private config-haku-oids
   ["1.2.246.562.29.config-1" "1.2.246.562.29.config-2" "1.2.246.562.29.config-3"
    "1.2.246.562.29.config-4"])
+
+(defn- token-from-redirect [resp]
+  (some->> (get-in resp [:headers "Location"])
+           (re-find #"token=([^&]+)")
+           second))
+
+;; Virkailijan istunnon siirto hakemuspalveluun (lippu :virkailija-session-edit).
+(describe "Virkailija session handoff"
+          (tags :unit :secret-audit)
+
+          (before (reset-fakes!))
+
+          (around [spec]
+                  (let [feature-enabled? fc/feature-enabled?]
+                    (with-redefs [fc/feature-enabled? (fn [feature] (or (= :virkailija-session-edit feature)
+                                                                        (feature-enabled? feature)))]
+                      (spec))))
+
+          (it "redirects the modify link to start the handoff in the hakija application"
+              (let [application-key (first (init-application-keys 1))
+                    resp            (raw-get (str "/lomake-editori/api/applications/" application-key "/modify"))
+                    location        (get-in resp [:headers "Location"])]
+                (should= 307 (:status resp))
+                (should-contain "/hakemus/auth/virkailija/start?" location)
+                (should-contain "purpose=modify" location)
+                (should-contain (str "target=" application-key) location)
+                (should-not-contain "virkailija-secret" location)))
+
+          (it "creates a handoff token bound to the binding hash and logs it without the token"
+              (let [application-key (first (init-application-keys 1))
+                    binding         (handoff/new-binding-value)
+                    _               (reset! audit-entries [])
+                    resp            (raw-get (str "/lomake-editori/virkailija-handoff?purpose=modify&target=" application-key
+                                                  "&binding-hash=" (handoff/binding-hash binding)))
+                    token           (token-from-redirect resp)
+                    entry           (first (audit-entries-for audit-entries "lisäys"))]
+                (should= 307 (:status resp))
+                (should-contain "/hakemus/auth/virkailija?token=" (get-in resp [:headers "Location"]))
+                (should-contain "virkailija-handoff-modify" (pr-str (:changes entry)))
+                (should-not-contain token (pr-str entry))
+                (let [{:keys [purpose target binding_hash]} (handoff/consume-handoff-token! token)]
+                  (should= "modify" purpose)
+                  (should= application-key target)
+                  (should= (handoff/binding-hash binding) binding_hash))))
+
+          (it "rejects a handoff started from another site"
+              (should= 403 (:status (-> (mock/request :get (str "/lomake-editori/virkailija-handoff?purpose=create-form&target=form-key"
+                                                                "&binding-hash=" (handoff/binding-hash "x")))
+                                        (update-in [:headers] assoc
+                                                   "cookie" (login @virkailija-routes nil)
+                                                   "sec-fetch-site" "cross-site")
+                                        ((deref virkailija-routes))))))
+
+          (it "rejects a malformed binding hash"
+              (should= 400 (:status (raw-get "/lomake-editori/virkailija-handoff?purpose=modify&target=key&binding-hash=abc"))))
+
+          (it "does not create a rewrite token for a non-superuser"
+              (let [application-key (first (init-application-keys 1))]
+                (should= 403 (:status (raw-get (str "/lomake-editori/virkailija-handoff?purpose=rewrite&target=" application-key
+                                                    "&binding-hash=" (handoff/binding-hash "x"))))))))
+
 
 (describe "Configuration audit logging"
           (tags :unit :config-audit)
