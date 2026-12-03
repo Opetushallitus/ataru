@@ -263,7 +263,7 @@
   (fn [_ _]
     (re-frame/subscribe [:application/application]))
   (fn [application _]
-    (some? (:virkailija-secret application))))
+    (autil/virkailija-mode? application)))
 
 (re-frame/reg-sub
   :application/ui
@@ -338,20 +338,20 @@
     [(re-frame/subscribe [:state-query [:form :properties :allow-hakeminen-tunnistautuneena]])
      (re-frame/subscribe [:state-query [:oppija-session :tunnistautuminen-declined]])
      (re-frame/subscribe [:state-query [:oppija-session :logged-in]])
-     (re-frame/subscribe [:state-query [:application :virkailija-secret]])
+     (re-frame/subscribe [:application/virkailija?])
      (re-frame/subscribe [:state-query [:application :secret]])
      (re-frame/subscribe [:state-query [:application :oppija-edit-key]])
      (re-frame/subscribe [:application/demo?])
      (re-frame/subscribe [:application/haku-aika-is-on-or-not-applicable?])
      (re-frame/subscribe [:application/form-closed?])])
-  (fn [[form-allows already-declined logged-in virkailija-secret hakija-secret oppija-edit-key demo? haku-aika-is-on-or-not-applicable? form-closed?] _]
+  (fn [[form-allows already-declined logged-in virkailija? hakija-secret oppija-edit-key demo? haku-aika-is-on-or-not-applicable? form-closed?] _]
     (let [feature-enabled (fc/feature-enabled? :hakeminen-tunnistautuneena)]
       (and feature-enabled
            form-allows
            haku-aika-is-on-or-not-applicable?
            (not form-closed?)
            (not demo?)
-           (clojure.string/blank? virkailija-secret)
+           (not virkailija?)
            (clojure.string/blank? hakija-secret)
            (nil? oppija-edit-key)
            (not already-declined)
@@ -366,18 +366,18 @@
      (re-frame/subscribe [:state-query [:oppija-session :session-fetched]])
      (re-frame/subscribe [:state-query [:oppija-session :session-fetch-errored]])
      (re-frame/subscribe [:state-query [:oppija-session :tutkinto-fetch-handled]])
-     (re-frame/subscribe [:state-query [:application :virkailija-secret]])
+     (re-frame/subscribe [:application/virkailija?])
      (re-frame/subscribe [:state-query [:application :secret]])
      (re-frame/subscribe [:state-query [:application :oppija-edit-key]])
      (re-frame/subscribe [:application/demo?])])
   (fn [[load-failure form form-allows-ht session-fetched session-fetch-errored tutkinto-fetch-handled
-        virkailija-secret hakija-secret oppija-edit-key demo?] _]
+        virkailija? hakija-secret oppija-edit-key demo?] _]
     (let [ht-feature-enabled (fc/feature-enabled? :hakeminen-tunnistautuneena)]
       (or load-failure
           (and form
                (or (not ht-feature-enabled)
                    demo?
-                   (or (not (clojure.string/blank? virkailija-secret))
+                   (or virkailija?
                        (not (clojure.string/blank? hakija-secret))
                        (some? oppija-edit-key)
                        (not form-allows-ht)
@@ -838,13 +838,18 @@
   (fn [db [_ attachment-key]]
     (let [secret            (get-in db [:application :secret])
           virkailija-secret (get-in db [:application :virkailija-secret])
-          oppija-edit-key   (get-in db [:application :oppija-edit-key])]
+          oppija-edit-key   (get-in db [:application :oppija-edit-key])
+          virkailija-session (get-in db [:application :virkailija-session])]
       (cond (some? secret)
             (str "/hakemus/api/files/" attachment-key "?secret=" secret)
             (some? oppija-edit-key)
             (str "/hakemus/api/files/" attachment-key "?application-key=" oppija-edit-key)
             (some? virkailija-secret)
-            (str "/hakemus/api/files/" attachment-key "?virkailija-secret=" virkailija-secret)))))
+            (str "/hakemus/api/files/" attachment-key "?virkailija-secret=" virkailija-secret)
+            (some? (:application-key virkailija-session))
+            (str "/hakemus/api/virkailija/application/" (js/encodeURIComponent (:application-key virkailija-session))
+                 "/files/" attachment-key
+                 (when (:rewrite? virkailija-session) "?rewrite=true"))))))
 
 (re-frame/reg-sub
   :application/virkailija-secret

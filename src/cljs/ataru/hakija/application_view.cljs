@@ -335,14 +335,14 @@
         star-hovered      (subscribe [:state-query [:application :feedback :star-hovered]])
         stars             (subscribe [:state-query [:application :feedback :stars]])
         rating-status     (subscribe [:state-query [:application :feedback :status]])
-        virkailija-secret (subscribe [:state-query [:application :virkailija-secret]])
+        virkailija?       (subscribe [:application/virkailija?])
         show-feedback?    (reaction (and (= :submitted @submit-status)
                                          (not @feedback-hidden?)))
         lang              (subscribe [:application/form-language])]
     (fn []
       (let [rated?     (= :rating-given @rating-status)
             submitted? (= :feedback-submitted @rating-status)]
-        (when (and @show-feedback? (nil? @virkailija-secret))
+        (when (and @show-feedback? (not @virkailija?))
           [:div.application-feedback-form
            {:role "dialog"
             :aria-modal "true"
