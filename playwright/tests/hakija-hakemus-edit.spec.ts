@@ -677,6 +677,256 @@ test.describe('Hakijan hakemuksen muokkaus vahvasti tunnistautuneena', () => {
     ).toHaveCount(1)
   })
 
+  test('avaa ja tallentaa hakemuksen oppijan sessiolla ilman salaisuutta', async ({
+    browser,
+  }) => {
+    const formKey = requireValue(lomakkeenAvain, 'Missing form key')
+    const sessionPage = await browser.newPage()
+    // The fake person service gives the application the person oid 1.2.3.4.5.6,
+    // so the session is created for the same person
+    const bootstrapResponse = await sessionPage.request.post(
+      '/hakemus/fake-strong-auth-session?person-oid=1.2.3.4.5.6'
+    )
+    expect(bootstrapResponse.ok()).toBeTruthy()
+    await sessionPage.goto(getHakijanNakymanOsoite(formKey))
+
+    await fillField(
+      sessionPage,
+      sessionPage.getByTestId('email-input'),
+      'session-edit@example.com'
+    )
+    await fillField(
+      sessionPage,
+      sessionPage.getByTestId('verify-email-input'),
+      'session-edit@example.com'
+    )
+    await fillField(
+      sessionPage,
+      sessionPage.getByTestId('phone-input'),
+      '0401234567'
+    )
+    await fillField(
+      sessionPage,
+      sessionPage.getByTestId('address-input'),
+      'Testikatu 1 A 2'
+    )
+    await fillField(
+      sessionPage,
+      sessionPage.getByTestId('postal-code-input'),
+      '40100'
+    )
+    await sessionPage.getByTestId('postal-code-input').press('Tab')
+    await fillField(
+      sessionPage,
+      sessionPage.getByTestId('postal-office-input'),
+      'JYVÄSKYLÄ'
+    )
+    await selectOption(
+      sessionPage,
+      sessionPage.getByRole('combobox', { name: /Kansalaisuus/i }).first(),
+      { label: 'Suomi' }
+    )
+    await selectOption(sessionPage, sessionPage.getByTestId('language-input'), {
+      label: 'suomi',
+    })
+
+    const [submitResponse] = await Promise.all([
+      waitForResponse(sessionPage, 'POST', (url) =>
+        url.includes(getHakemuksenLahettamisenOsoite())
+      ),
+      getSubmitButton(sessionPage).click(),
+    ])
+    const applicationId =
+      await getApplicationIdFromSubmitResponse(submitResponse)
+    const hakijaSecret = await getApplicationSecretById(
+      sessionPage,
+      applicationId
+    )
+    const applicationResponse = await sessionPage.request.get(
+      `/hakemus/api/application?secret=${hakijaSecret}`
+    )
+    const applicationKey = (
+      (await applicationResponse.json()) as { application: { key: string } }
+    ).application.key
+
+    // The population register data has changed after the application was
+    // submitted: the new session has a different home town
+    const changedSessionResponse = await sessionPage.request.post(
+      '/hakemus/fake-strong-auth-session?person-oid=1.2.3.4.5.6&home-town=091'
+    )
+    expect(changedSessionResponse.ok()).toBeTruthy()
+
+    await sessionPage.goto(`/hakemus/auth/application/${applicationKey}`)
+
+    // The applicant is told how long the application can be edited
+    await expect(
+      sessionPage.getByRole('heading', { name: 'Hakemuksen muokkaaminen' })
+    ).toBeVisible()
+    await expect(
+      sessionPage.getByText(
+        /Kirjautuminen on voimassa neljä tuntia kirjautumisesta\. Voit muokata hakemustasi \d{1,2}\.\d{1,2}\.\d{4} klo \d{2}:\d{2} asti\./
+      )
+    ).toBeVisible()
+
+    // The notification is a modal dialog: focus is moved into it, keyboard
+    // navigation stays inside it and the application behind it is inert
+    const editTimeDialog = sessionPage.getByRole('dialog', {
+      name: 'Hakemuksen muokkaaminen',
+    })
+    await expect(editTimeDialog).toBeVisible()
+    await expect(editTimeDialog).toHaveAccessibleDescription(
+      /Voit muokata hakemustasi/
+    )
+    const closeButton = editTimeDialog.getByRole('button', { name: 'Sulje' })
+    const okButton = editTimeDialog.getByRole('button', { name: 'Selvä' })
+    await expect(
+      editTimeDialog.getByRole('heading', { name: 'Hakemuksen muokkaaminen' })
+    ).toBeFocused()
+    await sessionPage.keyboard.press('Tab')
+    await expect(closeButton).toBeFocused()
+    await sessionPage.keyboard.press('Tab')
+    await expect(okButton).toBeFocused()
+    await sessionPage.keyboard.press('Shift+Tab')
+    await expect(closeButton).toBeFocused()
+    expect(
+      await editTimeDialog.evaluate((dialog) => dialog.matches(':modal'))
+    ).toBe(true)
+    await sessionPage.keyboard.press('Escape')
+    await expect(editTimeDialog).toBeHidden()
+
+    // The notification is shown again on a new visit and closed with the button
+    await sessionPage.reload()
+    await sessionPage.getByRole('button', { name: 'Selvä' }).click()
+    await expect(editTimeDialog).toBeHidden()
+
+    // The locked data of the session is shown already before saving
+    await expect(sessionPage.getByTestId('home-town-input')).toHaveValue(
+      'Helsinki'
+    )
+    await expect(sessionPage.getByTestId('home-town-input')).toBeDisabled()
+
+    await expect(sessionPage.getByTestId('phone-input')).toHaveValue(
+      '0401234567'
+    )
+    await fillField(
+      sessionPage,
+      sessionPage.getByTestId('phone-input'),
+      '0407654321'
+    )
+    const [editResponse] = await Promise.all([
+      waitForResponse(sessionPage, 'PUT', (url) =>
+        url.includes('/hakemus/api/oppija/application')
+      ),
+      getSubmitButton(sessionPage).click(),
+    ])
+    expect(editResponse.ok()).toBeTruthy()
+    const editedApplicationId =
+      await getApplicationIdFromSubmitResponse(editResponse)
+    const editedSecret = await getApplicationSecretById(
+      sessionPage,
+      editedApplicationId
+    )
+    const editedApplication = (await (
+      await sessionPage.request.get(
+        `/hakemus/api/application?secret=${editedSecret}`
+      )
+    ).json()) as { application: { answers: { key: string; value: unknown }[] } }
+    expect(
+      editedApplication.application.answers.find((a) => a.key === 'phone')
+        ?.value
+    ).toBe('0407654321')
+    expect(
+      editedApplication.application.answers.find((a) => a.key === 'home-town')
+        ?.value
+    ).toBe('091')
+
+    // Changes made in a tab opened before the latest save are not saved
+    const tabs = await browser.newContext()
+    await tabs.addCookies(await sessionPage.context().cookies())
+    const openForEditing = async () => {
+      const tab = await tabs.newPage()
+      await tab.goto(`/hakemus/auth/application/${applicationKey}`)
+      await tab.getByRole('button', { name: 'Selvä' }).click()
+      await expect(tab.getByTestId('phone-input')).toHaveValue('0407654321')
+      return tab
+    }
+    const staleTab = await openForEditing()
+    const latestTab = await openForEditing()
+    await fillField(
+      latestTab,
+      latestTab.getByTestId('phone-input'),
+      '0401111111'
+    )
+    const [latestResponse] = await Promise.all([
+      waitForResponse(latestTab, 'PUT', (url) =>
+        url.includes('/hakemus/api/oppija/application')
+      ),
+      getSubmitButton(latestTab).click(),
+    ])
+    expect(latestResponse.ok()).toBeTruthy()
+    await fillField(staleTab, staleTab.getByTestId('phone-input'), '0402222222')
+    const [staleResponse] = await Promise.all([
+      waitForResponse(staleTab, 'PUT', (url) =>
+        url.includes('/hakemus/api/oppija/application')
+      ),
+      getSubmitButton(staleTab).click(),
+    ])
+    expect(staleResponse.status()).toBe(400)
+    await expect(
+      staleTab.getByText(
+        'Muutoksia ei tallennettu, koska hakemusta on muokattu sen avaamisen jälkeen',
+        { exact: false }
+      )
+    ).toBeVisible()
+
+    // A session expiry warning closes the notification modal, which would
+    // otherwise leave the warning unusable behind the modal dialog
+    const expiringTab = await tabs.newPage()
+    await expiringTab.clock.install()
+    await expiringTab.route('**/hakemus/auth/session', async (route) => {
+      const response = await route.fetch()
+      const session = (await response.json()) as Record<string, unknown>
+      await route.fulfill({
+        response,
+        json: { ...session, 'seconds-left': 605 },
+      })
+    })
+    // The application is shown in the language it was sent in, and the page
+    // language follows it, although the link asks for Swedish
+    await expiringTab.goto(
+      `/hakemus/auth/application/${applicationKey}?lang=sv`
+    )
+    await expect(expiringTab.locator('html')).toHaveAttribute('lang', 'fi')
+    const expiringTabDialog = expiringTab.getByRole('dialog', {
+      name: 'Hakemuksen muokkaaminen',
+    })
+    await expect(expiringTabDialog).toBeVisible()
+    // The application key is in the path, so it is not added as a parameter
+    expect(new URL(expiringTab.url()).searchParams.has('application-key')).toBe(
+      false
+    )
+    await expiringTab.clock.fastForward('00:10')
+    await expect(
+      expiringTab.getByRole('heading', { name: 'Istuntosi on vanhentumassa' })
+    ).toBeVisible()
+    await expect(expiringTabDialog).toBeHidden()
+    await expiringTab
+      .getByRole('button', { name: 'Jatka palvelun käyttöä' })
+      .click()
+    await tabs.close()
+
+    // Without a session the applicant is sent to log in
+    await sessionPage.context().clearCookies()
+    const redirect = await sessionPage.request.get(
+      `/hakemus/auth/application/${applicationKey}`,
+      { maxRedirects: 0 }
+    )
+    expect(redirect.status()).toBe(302)
+    expect(redirect.headers()['location']).toContain('/hakemus/auth/oppija')
+
+    await sessionPage.close()
+  })
+
   // The session is polled every 5 minutes (oppija-session-polling-interval).
   // Each test opens its own page with a fake clock, so that the test can
   // fast forward the clock to the next poll.

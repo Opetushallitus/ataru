@@ -101,12 +101,16 @@
         menu-open? (subscribe [:state-query [:oppija-session :logout-menu-open]])
         submit-status (subscribe [:state-query [:application :submit-status]])
         already-applied? (subscribe [:state-query [:application :has-applied]])
+        editing? (subscribe [:state-query [:application :editing?]])
         logout-link-fn (fn []
                          (dispatch [:application/toggle-logout-menu])
                          (dispatch [:application/set-active-notification-modal {:header      (translations/get-hakija-translation :ht-logout-confirmation-header @lang)
-                                                                                :main-text   (when (and
-                                                                                                     (not @already-applied?)
-                                                                                                     (not= @submit-status :submitted))
+                                                                                :main-text   (cond
+                                                                                               (and @editing? (not= @submit-status :submitted))
+                                                                                               (translations/get-hakija-translation :ht-logout-confirmation-edit-text @lang)
+
+                                                                                               (and (not @already-applied?)
+                                                                                                    (not= @submit-status :submitted))
                                                                                                (translations/get-hakija-translation :ht-logout-confirmation-text @lang))
                                                                                 :button-text (translations/get-hakija-translation :ht-kirjaudu-ulos @lang)
                                                                                 :on-click    (fn [_] (dispatch [:application/redirect-to-logout (name @lang)]))}]))]
@@ -133,6 +137,7 @@
 (defn send-button-or-placeholder []
   (let [submit-status         @(subscribe [:state-query [:application :submit-status]])
         secret                @(subscribe [:state-query [:application :secret]])
+        oppija-edit-key       @(subscribe [:state-query [:application :oppija-edit-key]])
         virkailija-secret     @(subscribe [:state-query [:application :virkailija-secret]])
         transmitting?         @(subscribe [:application/attachments-uploading?])
         editing               @(subscribe [:state-query [:application :editing?]])
@@ -164,7 +169,7 @@
                            (dispatch [:application/edit])
                            (dispatch [:application/submit]))
               :data-test-id "send-application-button"}
-             (edit-text editing demo? secret virkailija-secret lang)])))
+             (edit-text editing demo? (or secret oppija-edit-key) virkailija-secret lang)])))
 
 (defn- preview-toggle
   []

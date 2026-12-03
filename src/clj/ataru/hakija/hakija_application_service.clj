@@ -22,14 +22,17 @@
     [ataru.maksut.maksut-protocol :as maksut-protocol]
     [ataru.person-service.person-integration :as person-integration]
     [ataru.person-service.person-service :as person-service]
+    [ataru.tarjonta-service.hakuaika :as hakuaika]
     [ataru.tarjonta-service.tarjonta-parser :as tarjonta-parser]
     [ataru.tarjonta-service.tarjonta-protocol :as tarjonta-service]
     [ataru.tutkinto.tutkinto-util :as tutkinto-util]
     [ataru.tutkintojen-tunnustaminen.tutkintojen-tunnustaminen-store :as tutkintojen-tunnustaminen-store]
     [ataru.util :as util]
+    [ataru.util.deadline-util :as deadline-util]
     [ataru.virkailija.authentication.virkailija-edit :as virkailija-edit]
     [cheshire.core :as json]
     [ataru.time :as time]
+    [ataru.time.coerce :as coerce]
     [ataru.time.format :as f]
     [clojure.core.async :as async]
     [clojure.core.match :refer [match]]
@@ -859,6 +862,69 @@
         :else
         false))
 
+(defn- edit-deadline
+  "Hakemuksen muokkauksen määräaika millisekunteina: hakuajan loppu, jos haettujen hakukohteiden hakuaika on
+   käynnissä, muuten myöhäisin liitteiden tai kenttien määräaika (hakemuskohtainen määräaika tai lomakkeen
+   kentälle asetettu määräaika). Jos sekin on mennyt, palautetaan se, jotta käyttöliittymä tietää, ettei
+   muokkausaikaa ole. Palauttaa nil, jos määräaikaa ei ole, esimerkiksi jatkuvassa haussa, jonka hakuajalla ei
+   ole loppua. Liitteiden määräaika lasketaan samalla lähetysajalla kuin lomakkeen muokattavuus."
+  [attachment-deadline-service tarjonta-service application form field-deadlines]
+  (let [now           (coerce/to-long (time/now))
+        applied-oids  (set (:hakukohde application))
+        hakuajat      (->> (get-in form [:tarjonta :hakukohteet])
+                           (filter #(contains? applied-oids (:oid %)))
+                           (keep :hakuaika))
+        future-max    (fn [millis] (some->> millis (filter #(and (some? %) (> % now))) seq (apply max)))
+        ongoing       (filter :on hakuajat)
+        hakuaika-end  (future-max (map :end ongoing))]
+    (cond
+      (some (comp nil? :end) ongoing)
+      nil
+
+      (some? hakuaika-end)
+      hakuaika-end
+
+      :else
+      (let [haku (some->> (:haku application) (tarjonta-service/get-haku tarjonta-service))]
+        (some->> (concat (->> hakuajat
+                              (map #(attachment-deadline/attachment-deadline-for-hakuaika
+                                      attachment-deadline-service (:submitted application) haku %))
+                              (map #(some-> % coerce/to-long)))
+                         (->> (vals field-deadlines)
+                              (map #(some-> % :deadline coerce/to-long)))
+                         (->> (util/flatten-form-fields (:content form))
+                              (keep deadline-util/custom-deadline)
+                              (map #(coerce/to-long (f/parse deadline-util/deadline-format %)))))
+                 (filter some?)
+                 seq
+                 (apply max))))))
+
+(defn- edit-time
+  "Mihin asti oppija voi muokata hakemusta sessiolla: kirjautumisen päättymiseen tai sitä aiempaan muokkauksen
+   määräaikaan. Aika muotoillaan kielittäin samoin kuin hakuajat.
+   - Määräaika otetaan huomioon vain, jos se on vielä edessä eikä hakemus ole käsittelyssä. Muuten
+     muokattavissa ovat enää kentät, joilla ei ole määräaikaa (esim. lupatiedot), ja rajana on kirjautumisen
+     päättyminen.
+   - Palauttaa nil, jos yhtään kenttää ei voi muokata (esim. hakemusmaksu on erääntynyt)."
+  [deadline session-seconds-left in-processing? editable-fields?]
+  (when editable-fields?
+    (let [now             (coerce/to-long (time/now))
+          session-end     (+ now (* 1000 (long (or session-seconds-left 0))))
+          deadline        (when (and (not in-processing?) (some? deadline) (> deadline now))
+                            deadline)
+          deadline-first? (and (some? deadline) (< deadline session-end))]
+      {:deadline-first? deadline-first?
+       :until           (hakuaika/millis->localized-date-time (if deadline-first? deadline session-end))})))
+
+(defn- editable-fields?
+  "Onko lomakkeella näkyvä kenttä, jota hakija voi muokata."
+  [form]
+  (some #(and (= "formField" (:fieldClass %))
+              (not (:cannot-edit %))
+              (not (:hidden %))
+              (not (get-in % [:params :hidden])))
+        (util/flatten-form-fields (:content form))))
+
 (defn get-latest-application-by-secret
   [form-by-id-cache
    koodisto-cache
@@ -871,7 +937,7 @@
    liiteri-cas-client
    koski-service
    attachment-deadline-service]
-  (let [[actor-role secret oppija-key] (match [secret]
+  (let [[actor-role secret oppija-key session-seconds-left] (match [secret]
                                          [{:virkailija s}]
                                          [:virkailija s nil]
 
@@ -880,7 +946,7 @@
 
                                          ; Oppijan sessiopohjainen haku avaimella; omistajuus on tarkistettu ennen kutsua.
                                          [{:oppija k}]
-                                         [:hakija nil k]
+                                         [:hakija nil k (:session-seconds-left secret)]
 
                                          :else
                                          [:hakija nil nil])
@@ -979,7 +1045,14 @@
                 :form        form
                 :kk-payment  kk-payment}
                @koski-tutkinnot
-               (assoc :koski-tutkinnot @koski-tutkinnot)))
+               (assoc :koski-tutkinnot @koski-tutkinnot)
+
+               (some? oppija-key)
+               (assoc :edit-time (edit-time (edit-deadline attachment-deadline-service tarjonta-service
+                                                           application form field-deadlines)
+                                            session-seconds-left
+                                            (:cannot-edit-because-in-processing full-application)
+                                            (editable-fields? form)))))
      secret-expired?
      lang-override
      inactivated?
