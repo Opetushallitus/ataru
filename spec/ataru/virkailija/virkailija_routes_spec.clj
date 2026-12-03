@@ -892,6 +892,19 @@
       ((deref virkailija-routes))
       parse-body))
 
+(defn- post-information-request [recipient-target application-key]
+  (-> (mock/request :post "/lomake-editori/api/applications/information-request"
+                    (json/generate-string (cond-> {:subject         "Otsikko"
+                                                   :message         "Viesti"
+                                                   :application-key application-key
+                                                   :add-update-link false}
+                                            (some? recipient-target)
+                                            (assoc :recipient-target recipient-target))))
+      (update-in [:headers] assoc "cookie" (login @virkailija-routes "SUPERUSER"))
+      (mock/content-type "application/json")
+      ((deref virkailija-routes))
+      parse-body))
+
 (defn- should-list-allowed-recipient-targets [resp]
   (let [error (get-in resp [:body :errors :recipient-target])]
     (doseq [allowed ["hakija" "huoltajat" "hakija_ja_huoltajat"]]
@@ -921,6 +934,33 @@
                                                                        (swap! targets conj (:recipient-target information-request)))]
                   (doseq [recipient-target ["hakija" "huoltajat" "hakija_ja_huoltajat"]]
                     (should= 202 (:status (post-mass-information-request recipient-target (init-application-keys 1))))))
+                (should= ["hakija" "huoltajat" "hakija_ja_huoltajat"] @targets)))
+
+          (it "Should reject single information request with unknown or missing recipient target"
+              (let [calls           (atom 0)
+                    application-key (first (init-application-keys 1))]
+                (with-redefs [information-request-service/store (fn [& _] (swap! calls inc))]
+                  (let [resp (post-information-request "string" application-key)]
+                    (should= 400 (:status resp))
+                    (should-list-allowed-recipient-targets resp))
+                  (should= 400 (:status (post-information-request nil application-key))))
+                (should= 0 @calls)))
+
+          (it "Should accept single information request with each allowed recipient target"
+              (let [targets         (atom [])
+                    application-key (first (init-application-keys 1))]
+                (with-redefs [information-request-service/store (fn [_ information-request _]
+                                                                  (swap! targets conj (:recipient-target information-request))
+                                                                  (-> information-request
+                                                                      (select-keys [:subject :recipient-target :message
+                                                                                    :application-key :message-type])
+                                                                      (assoc :id 1
+                                                                             :created-time (java.time.ZonedDateTime/now)
+                                                                             :send-reminder-time nil)))]
+                  (doseq [recipient-target ["hakija" "huoltajat" "hakija_ja_huoltajat"]]
+                    (let [resp (post-information-request recipient-target application-key)]
+                      (should= 200 (:status resp))
+                      (should= recipient-target (get-in resp [:body :recipient-target])))))
                 (should= ["hakija" "huoltajat" "hakija_ja_huoltajat"] @targets))))
 
 (describe "Review note audit logging"
