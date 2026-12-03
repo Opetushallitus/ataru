@@ -17,7 +17,7 @@
             [ataru.information-request.information-request-service :as ir-service]
             [ataru.information-request.information-request-reminder-job :refer [handler]]
             [ataru.log.audit-log :as audit-log]
-            [speclj.core :refer [describe tags it should should= before-all after around with-stubs stub should-have-invoked should-not-have-invoked]]
+            [speclj.core :refer [describe tags it should should= should-throw before-all after around with-stubs stub should-have-invoked should-not-have-invoked]]
             [yesql.core :as sql]))
 
 (declare conn)
@@ -102,6 +102,28 @@
                                         0 0)
                                       (c/days 12))
                                     send-reminder-time)))))
+
+          (describe "recipient target"
+                    (it "should not start mass information request job with unknown recipient target"
+                        (with-redefs [start-runner-job (stub :start-runner-job)]
+                          (should-throw AssertionError
+                                        (ir-service/mass-store
+                                          {:subject          "Täydennyspyyntö"
+                                           :recipient-target "string"
+                                           :message          "Täydennyspyyntö viesti"
+                                           :add-update-link  true
+                                           :message-type     "mass-information-request"}
+                                          [@application-key]
+                                          "1.2.246.562.11.11111111111"
+                                          runner))
+                          (should-not-have-invoked :start-runner-job)))
+
+                    (it "should not start email job for stored information request with unknown recipient target"
+                        (with-redefs [start-runner-job (stub :start-runner-job)]
+                          (jdbc/with-db-transaction [conn {:datasource (db/get-datasource :db)}]
+                            (ir-service/start-email-job runner conn {:application-key  @application-key
+                                                                     :recipient-target "string"}))
+                          (should-not-have-invoked :start-runner-job))))
 
           (describe "store"
                     (it "should return correct information requests to remind"

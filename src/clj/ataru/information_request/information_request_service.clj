@@ -9,6 +9,7 @@
             [ataru.email.application-email :as application-email]
             [ataru.information-request.information-request-job :as information-request-job]
             [ataru.information-request.information-request-store :as information-request-store]
+            [ataru.schema.form-schema :refer [information-request-recipient-targets]]
             [ataru.tutkintojen-tunnustaminen.tutkintojen-tunnustaminen-store :as tutkintojen-tunnustaminen-store]
             [ataru.applications.application-store :as app-store]
             [ataru.config.core :refer [config]]
@@ -82,9 +83,20 @@
                     :privileges (email-util/->hakemus-privileges organization-oids)})
             (assoc :subject subject-with-application-key))))))
 
+(defn- valid-recipient-target? [information-request]
+  (contains? information-request-recipient-targets (:recipient-target information-request)))
+
+(defn- warn-on-unknown-recipient-target [information-request]
+  (when-not (valid-recipient-target? information-request)
+    (log/warn (str "No information request email sent for application "
+                   (:application-key information-request)
+                   " because of unknown recipient target " (pr-str (:recipient-target information-request))
+                   ", allowed targets are " (string/join ", " (sort information-request-recipient-targets))))))
+
 (defn start-email-job [job-runner connection information-request]
   (let [job-type (:type information-request-job/job-definition)
         target (:recipient-target information-request)]
+    (warn-on-unknown-recipient-target information-request)
     (when (or (= "hakija" target)
               (= "hakija_ja_huoltajat" target))
       (if-let [job-state (initial-state connection information-request false job-runner)]
@@ -115,7 +127,8 @@
   {:pre [(-> information-request :subject u/not-blank?)
          (-> information-request :message u/not-blank?)
          (-> information-request :application-key u/not-blank?)
-         (-> information-request :message-type u/not-blank?)]}
+         (-> information-request :message-type u/not-blank?)
+         (valid-recipient-target? information-request)]}
     (let [add-update-link   (:add-update-link information-request)
           reminder-hour     (get-in config [:public-config :information-request-reminder-job-hour])
           send-reminder-time (when (:send-reminder? information-request)
@@ -172,7 +185,8 @@
   [information-request application-keys virkailija-oid job-runner]
   {:pre [(-> information-request :subject u/not-blank?)
          (-> information-request :message u/not-blank?)
-         (-> information-request :message-type u/not-blank?)]}
+         (-> information-request :message-type u/not-blank?)
+         (valid-recipient-target? information-request)]}
   (jdbc/with-db-transaction [connection {:datasource (db/get-datasource :db)}]
     (job/start-job job-runner
                    connection
