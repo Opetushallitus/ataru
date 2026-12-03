@@ -148,9 +148,13 @@
           (response/not-found "Not found"))
         (response/not-found "Not found")))
     (api/POST "/fake-strong-auth-session" [:as request]
+      :query-params [{person-oid :- s/Str nil}]
       (if (is-dev-env?)
         (let [new-session-key (generate-new-random-key)]
-          (oss/persist-session! new-session-key "fake-strong-auth" (fake-strong-oppija-session-data) (user-agent request))
+          (oss/persist-session! new-session-key "fake-strong-auth"
+                                (cond-> (fake-strong-oppija-session-data)
+                                  (some? person-oid) (assoc :person-oid person-oid))
+                                (user-agent request))
           (-> (response/ok {:session-key new-session-key})
               (update :cookies (fn [cookies]
                                  (assoc cookies :oppija-session (oppija-session-cookie new-session-key))))))

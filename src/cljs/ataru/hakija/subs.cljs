@@ -340,10 +340,11 @@
      (re-frame/subscribe [:state-query [:oppija-session :logged-in]])
      (re-frame/subscribe [:state-query [:application :virkailija-secret]])
      (re-frame/subscribe [:state-query [:application :secret]])
+     (re-frame/subscribe [:state-query [:application :oppija-edit-key]])
      (re-frame/subscribe [:application/demo?])
      (re-frame/subscribe [:application/haku-aika-is-on-or-not-applicable?])
      (re-frame/subscribe [:application/form-closed?])])
-  (fn [[form-allows already-declined logged-in virkailija-secret hakija-secret demo? haku-aika-is-on-or-not-applicable? form-closed?] _]
+  (fn [[form-allows already-declined logged-in virkailija-secret hakija-secret oppija-edit-key demo? haku-aika-is-on-or-not-applicable? form-closed?] _]
     (let [feature-enabled (fc/feature-enabled? :hakeminen-tunnistautuneena)]
       (and feature-enabled
            form-allows
@@ -352,6 +353,7 @@
            (not demo?)
            (clojure.string/blank? virkailija-secret)
            (clojure.string/blank? hakija-secret)
+           (nil? oppija-edit-key)
            (not already-declined)
            (not logged-in)))))
 
@@ -366,9 +368,10 @@
      (re-frame/subscribe [:state-query [:oppija-session :tutkinto-fetch-handled]])
      (re-frame/subscribe [:state-query [:application :virkailija-secret]])
      (re-frame/subscribe [:state-query [:application :secret]])
+     (re-frame/subscribe [:state-query [:application :oppija-edit-key]])
      (re-frame/subscribe [:application/demo?])])
   (fn [[load-failure form form-allows-ht session-fetched session-fetch-errored tutkinto-fetch-handled
-        virkailija-secret hakija-secret demo?] _]
+        virkailija-secret hakija-secret oppija-edit-key demo?] _]
     (let [ht-feature-enabled (fc/feature-enabled? :hakeminen-tunnistautuneena)]
       (or load-failure
           (and form
@@ -376,6 +379,7 @@
                    demo?
                    (or (not (clojure.string/blank? virkailija-secret))
                        (not (clojure.string/blank? hakija-secret))
+                       (some? oppija-edit-key)
                        (not form-allows-ht)
                        (or (and session-fetched tutkinto-fetch-handled)
                            session-fetch-errored))))))))
@@ -833,9 +837,12 @@
   :application/attachment-download-link
   (fn [db [_ attachment-key]]
     (let [secret            (get-in db [:application :secret])
-          virkailija-secret (get-in db [:application :virkailija-secret])]
+          virkailija-secret (get-in db [:application :virkailija-secret])
+          oppija-edit-key   (get-in db [:application :oppija-edit-key])]
       (cond (some? secret)
             (str "/hakemus/api/files/" attachment-key "?secret=" secret)
+            (some? oppija-edit-key)
+            (str "/hakemus/api/files/" attachment-key "?application-key=" oppija-edit-key)
             (some? virkailija-secret)
             (str "/hakemus/api/files/" attachment-key "?virkailija-secret=" virkailija-secret)))))
 

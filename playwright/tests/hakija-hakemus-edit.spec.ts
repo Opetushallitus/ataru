@@ -677,6 +677,134 @@ test.describe('Hakijan hakemuksen muokkaus vahvasti tunnistautuneena', () => {
     ).toHaveCount(1)
   })
 
+  test('avaa ja tallentaa hakemuksen oppijan sessiolla ilman salaisuutta', async ({
+    browser,
+  }) => {
+    const formKey = requireValue(lomakkeenAvain, 'Missing form key')
+    const sessionPage = await browser.newPage()
+    // The fake person service gives the application the person oid 1.2.3.4.5.6,
+    // so the session is created for the same person
+    const bootstrapResponse = await sessionPage.request.post(
+      '/hakemus/fake-strong-auth-session?person-oid=1.2.3.4.5.6'
+    )
+    expect(bootstrapResponse.ok()).toBeTruthy()
+    await sessionPage.goto(getHakijanNakymanOsoite(formKey))
+
+    await fillField(
+      sessionPage,
+      sessionPage.getByTestId('email-input'),
+      'session-edit@example.com'
+    )
+    await fillField(
+      sessionPage,
+      sessionPage.getByTestId('verify-email-input'),
+      'session-edit@example.com'
+    )
+    await fillField(
+      sessionPage,
+      sessionPage.getByTestId('phone-input'),
+      '0401234567'
+    )
+    await fillField(
+      sessionPage,
+      sessionPage.getByTestId('address-input'),
+      'Testikatu 1 A 2'
+    )
+    await fillField(
+      sessionPage,
+      sessionPage.getByTestId('postal-code-input'),
+      '40100'
+    )
+    await sessionPage.getByTestId('postal-code-input').press('Tab')
+    await fillField(
+      sessionPage,
+      sessionPage.getByTestId('postal-office-input'),
+      'JYVÄSKYLÄ'
+    )
+    await selectOption(
+      sessionPage,
+      sessionPage.getByRole('combobox', { name: /Kansalaisuus/i }).first(),
+      { label: 'Suomi' }
+    )
+    await selectOption(sessionPage, sessionPage.getByTestId('language-input'), {
+      label: 'suomi',
+    })
+
+    const [submitResponse] = await Promise.all([
+      waitForResponse(sessionPage, 'POST', (url) =>
+        url.includes(getHakemuksenLahettamisenOsoite())
+      ),
+      getSubmitButton(sessionPage).click(),
+    ])
+    const applicationId =
+      await getApplicationIdFromSubmitResponse(submitResponse)
+    const hakijaSecret = await getApplicationSecretById(
+      sessionPage,
+      applicationId
+    )
+    const applicationResponse = await sessionPage.request.get(
+      `/hakemus/api/application?secret=${hakijaSecret}`
+    )
+    const applicationKey = (
+      (await applicationResponse.json()) as { application: { key: string } }
+    ).application.key
+
+    await sessionPage.goto(`/hakemus/auth/application/${applicationKey}`)
+
+    // The applicant is told how long the application can be edited
+    await expect(
+      sessionPage.getByRole('heading', { name: 'Hakemuksen muokkaaminen' })
+    ).toBeVisible()
+    await expect(
+      sessionPage.getByText(
+        /Kirjautuminen on voimassa neljä tuntia kirjautumisesta\. Voit muokata hakemustasi \d{1,2}\.\d{1,2}\.\d{4} klo \d{2}:\d{2} asti\./
+      )
+    ).toBeVisible()
+    await sessionPage.getByRole('button', { name: 'Selvä' }).click()
+
+    await expect(sessionPage.getByTestId('phone-input')).toHaveValue(
+      '0401234567'
+    )
+    await fillField(
+      sessionPage,
+      sessionPage.getByTestId('phone-input'),
+      '0407654321'
+    )
+    const [editResponse] = await Promise.all([
+      waitForResponse(sessionPage, 'PUT', (url) =>
+        url.includes('/hakemus/api/oppija/application')
+      ),
+      getSubmitButton(sessionPage).click(),
+    ])
+    expect(editResponse.ok()).toBeTruthy()
+    const editedApplicationId =
+      await getApplicationIdFromSubmitResponse(editResponse)
+    const editedSecret = await getApplicationSecretById(
+      sessionPage,
+      editedApplicationId
+    )
+    const editedApplication = (await (
+      await sessionPage.request.get(
+        `/hakemus/api/application?secret=${editedSecret}`
+      )
+    ).json()) as { application: { answers: { key: string; value: unknown }[] } }
+    expect(
+      editedApplication.application.answers.find((a) => a.key === 'phone')
+        ?.value
+    ).toBe('0407654321')
+
+    // Without a session the applicant is sent to log in
+    await sessionPage.context().clearCookies()
+    const redirect = await sessionPage.request.get(
+      `/hakemus/auth/application/${applicationKey}`,
+      { maxRedirects: 0 }
+    )
+    expect(redirect.status()).toBe(302)
+    expect(redirect.headers()['location']).toContain('/hakemus/auth/oppija')
+
+    await sessionPage.close()
+  })
+
   // The session is polled every 5 minutes (oppija-session-polling-interval).
   // Each test opens its own page with a fake clock, so that the test can
   // fast forward the clock to the next poll.
