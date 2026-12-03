@@ -53,6 +53,7 @@ const testTarjontaHakukohteet = [
     archived: false,
     'can-be-applied-to?': true,
     hakuaika: { on: true },
+    koulutukset: [{ oid: '1.2.246.562.17.00000000001' }],
     'opetuskieli-koodi-urit': ['oppilaitoksenopetuskieli_1'],
     hakukohderyhmat: [TEST_PRIORISOIVA_HAKUKOHDE_RYHMA_OID],
   },
@@ -211,30 +212,27 @@ test.afterAll(async ({ request }) => {
   await page.close()
 })
 
-test('Hakukohde search input has correct WAI-ARIA combobox attributes', async () => {
+test('Hakukohde search input is a plain search field controlling the results', async () => {
   await openSearch()
 
   const input = page.locator('.application__form-text-input-in-box')
-  await expect(input).toHaveAttribute('role', 'combobox')
-  await expect(input).toHaveAttribute('aria-haspopup', 'listbox')
-  await expect(input).toHaveAttribute('aria-expanded', 'true')
+  await expect(input).not.toHaveAttribute('role')
+  await expect(input).not.toHaveAttribute('aria-haspopup')
   await expect(input).toHaveAttribute(
     'aria-controls',
-    'hakukohde-search-listbox'
+    'hakukohde-search-results'
   )
-  await expect(input).toHaveAttribute('aria-autocomplete', 'list')
 })
 
-test('Hakukohde search results container has listbox role, matching id, and visible label via aria-labelledby', async () => {
+test('Hakukohde search results are a list labelled by a visible label', async () => {
   const results = page.locator(
     '.application__hakukohde-selection-search-results'
   )
-  await expect(results).toHaveAttribute('role', 'listbox')
-  await expect(results).toHaveAttribute('id', 'hakukohde-search-listbox')
-  await expect(results).toHaveAttribute(
-    'aria-labelledby',
-    'hakukohde-search-results-label'
-  )
+  await expect(results).toHaveAttribute('id', 'hakukohde-search-results')
+  await expect(results).not.toHaveAttribute('role')
+  await expect(
+    results.getByRole('list', { name: 'Hakutulokset' })
+  ).toBeVisible()
 
   const label = page.locator('#hakukohde-search-results-label')
   await expect(label).toBeVisible()
@@ -255,14 +253,20 @@ test('No-results message has role=status when search returns no hits', async () 
   await input.fill('')
 })
 
-test('Hakukohde search result rows have option role, aria-selected, and boolean aria-disabled', async () => {
+test('Hakukohde search result rows are list items without listbox option semantics, and Lisää has boolean aria-disabled', async () => {
   await fillSearchAndWaitForResults('Te', 2)
 
-  const rows = page.locator('.application__search-hit-hakukohde-row')
-  const firstRow = rows.first()
+  const results = page.locator(
+    '.application__hakukohde-selection-search-results'
+  )
+  await expect(results.getByRole('listitem')).toHaveCount(2)
+  await expect(page.getByRole('listbox')).toHaveCount(0)
+  await expect(page.getByRole('option')).toHaveCount(0)
 
-  await expect(firstRow).toHaveAttribute('role', 'option')
-  await expect(firstRow).toHaveAttribute('aria-selected', 'false')
+  const firstRow = page
+    .locator('.application__search-hit-hakukohde-row')
+    .first()
+  await expect(firstRow).not.toHaveAttribute('tabindex')
 
   const addButton = page
     .locator('.application__search-hit-hakukohde-row--select-button')
@@ -336,7 +340,7 @@ test('Tyhjennä palauttaa fokuksen hakukenttään', async () => {
   await ensureSearchClosed()
 })
 
-test('Clicking Lisää moves focus to selected row; selected row has aria-selected=true; checkmark icon has aria-hidden=true', async () => {
+test("Clicking Lisää moves focus to the selected row's Lue lisää link; the row announces the selection with hidden text; checkmark icon has aria-hidden=true", async () => {
   await openSearch()
   await fillSearchAndWaitForResults('Te', 2)
 
@@ -346,34 +350,42 @@ test('Clicking Lisää moves focus to selected row; selected row has aria-select
     .first()
     .click()
 
-  // After re-render, first row is selected (aria-selected=true) and gets focus
+  // The selected row has no button, so focus moves to its Lue lisää link
+  // instead of the row itself
   const selectedRow = page.locator(
-    '.application__search-hit-hakukohde-row[aria-selected="true"]'
+    '.application__search-hit-hakukohde-row--selected'
   )
-  await expect(selectedRow).toBeFocused()
-  await expect(selectedRow).toHaveAttribute('aria-selected', 'true')
+  await expect(selectedRow).toHaveCount(1)
+  await expect(selectedRow).not.toHaveAttribute('tabindex')
+  await expect(
+    selectedRow.getByRole('link', { name: /^Lue lisää: Testikoulutus A/ })
+  ).toBeFocused()
 
-  // Checkmark icon should be hidden from assistive technologies
-  const checkIcon = page.locator(
+  // Checkmark icon is hidden from assistive technologies; the selection is
+  // announced with visually hidden text instead
+  const checkIcon = selectedRow.locator(
     '.application__search-hit-hakukohde-row--selected-check'
   )
   await expect(checkIcon).toHaveAttribute('aria-hidden', 'true')
+  await expect(selectedRow.locator('.visually-hidden')).toHaveText(
+    'Hakukohde lisätty: Testikoulutus A'
+  )
 })
 
-test('Arrow navigation includes selected hakukohde rows in its sequence', async () => {
-  // First hakukohde is selected; focus is on its row div from previous test.
-  // nav-sel matches: selected row div (aria-selected=true) AND second Lisää button.
-  // ArrowDown from input should reach selected row first.
+test('Arrow navigation reaches selected hakukohde rows via their Lue lisää link', async () => {
+  // First hakukohde is selected from previous test. Navigation targets are
+  // the selected row's Lue lisää link and the second row's Lisää button.
   const input = page.locator('.application__form-text-input-in-box')
   await input.click()
   await input.press('ArrowDown')
 
-  // First nav-sel match is the selected row (aria-selected=true)
   await expect(
-    page.locator('.application__search-hit-hakukohde-row[aria-selected="true"]')
+    page
+      .locator('.application__search-hit-hakukohde-row--selected')
+      .getByRole('link', { name: /^Lue lisää/ })
   ).toBeFocused()
 
-  // ArrowDown from selected row reaches the only remaining Lisää button (first hakukohde is selected, so its button is replaced by a checkmark; .first() points to the second hakukohde's button)
+  // ArrowDown from the selected row reaches the only remaining Lisää button (first hakukohde is selected, so its button is replaced by a checkmark; .first() points to the second hakukohde's button)
   await page.keyboard.press('ArrowDown')
   await expect(
     page

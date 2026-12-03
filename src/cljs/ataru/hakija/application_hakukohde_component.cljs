@@ -7,10 +7,13 @@
     [ataru.translations.translation-util :as translations]
     [reagent.core :as r]
     [ataru.hakija.application-hakukohde-2nd-component :as hakukohde-2nd]
+    [ataru.hakija.components.hakukohde-read-more-link :refer [read-more-link]]
     [ataru.application-common.accessibility-util :as a11y]))
 
+;; Hakutulosten nuolinavigoinnin kohteet: lisäämättömän hakukohteen Lisää-painike ja lisätyn hakukohteen
+;; Lue lisää -linkki. Lisätyllä hakukohteella ei ole painiketta, joten sen rivin tavoittaa linkin kautta.
 (def ^:private nav-sel
-  ".application__search-hit-hakukohde-row--select-button, .application__search-hit-hakukohde-row[aria-selected='true']")
+  ".application__search-hit-hakukohde-row--select-button, .application__search-hit-hakukohde-row--selected .application__hakukohde-read-more-link")
 
 (defn hilighted-text->span [idx {:keys [text hilight]}]
   [(if hilight
@@ -124,46 +127,48 @@
         (not hakukohde-editable?)
         (when has-priorization-warning?
           priorization-warning-id)])
-     [:div.application__selected-hakukohde-row--content
-      [:div.application__hakukohde-header
-       (when (and virkailija? archived?)
-         [:i.material-icons-outlined.arkistoitu
-          {:title (translations/get-hakija-translation :archived lang)}
-          "archive"])
-       @(subscribe [:application/hakukohde-label hakukohde-oid])]
-      [:div.application__hakukohde-description
-       @(subscribe [:application/hakukohde-description hakukohde-oid])]
-      (when (not hakukohde-editable?)
-        [:div.application__hakukohde-application-period-ended
-         [:i.zmdi.zmdi-lock]
-         (translations/get-hakija-translation :not-editable-application-period-ended lang)])
-      (when (not-empty rajaavat-hakukohteet)
-        [:div.application__search-hit-hakukohde-row--limit-reached
-         {:aria-live "polite"}
-         [:h3.application__search-hit-hakukohde-row--limit-reached-heading
-          (translations/get-hakija-translation :application-limit-reached-in-hakukohderyhma lang)]
-         [:ul
-          (doall (for [hakukohde rajaavat-hakukohteet]
-                   ^{:key (str "limitting-hakukohde-" (:oid hakukohde))}
-                   [:li.application__search-hit-hakukohde-row--limitting-hakukohde
-                    @(subscribe [:application/hakukohde-label (:oid hakukohde)])]))]])
-      (if (seq should-be-higher)
-        (offending-priorization 
-         hakukohde-oid
-         (first should-be-higher)
-         hakukohde-oid)
-        (when (seq should-be-lower)
-          (offending-priorization 
-           hakukohde-oid 
-           hakukohde-oid 
-           (first should-be-lower))))]
-     [:div.application__selected-hakukohde-row--buttons
-      (cond (and haku-editable? hakukohde-editable?)
-            [selected-hakukohde-row-remove hakukohde-oid false]
-            (not hakukohde-editable?)
-            [selected-hakukohde-row-remove hakukohde-oid true]
-            haku-editable?
-            [selected-hakukohde-row-remove hakukohde-oid false])]]))
+     [:div.application__selected-hakukohde-row--main
+      [:div.application__selected-hakukohde-row--content
+       [:div.application__hakukohde-header
+        (when (and virkailija? archived?)
+          [:i.material-icons-outlined.arkistoitu
+           {:title (translations/get-hakija-translation :archived lang)}
+           "archive"])
+        @(subscribe [:application/hakukohde-label hakukohde-oid])]
+       [:div.application__hakukohde-description
+        @(subscribe [:application/hakukohde-description hakukohde-oid])]
+       (when (not hakukohde-editable?)
+         [:div.application__hakukohde-application-period-ended
+          [:i.zmdi.zmdi-lock]
+          (translations/get-hakija-translation :not-editable-application-period-ended lang)])
+       (when (not-empty rajaavat-hakukohteet)
+         [:div.application__search-hit-hakukohde-row--limit-reached
+          {:aria-live "polite"}
+          [:h3.application__search-hit-hakukohde-row--limit-reached-heading
+           (translations/get-hakija-translation :application-limit-reached-in-hakukohderyhma lang)]
+          [:ul
+           (doall (for [hakukohde rajaavat-hakukohteet]
+                    ^{:key (str "limitting-hakukohde-" (:oid hakukohde))}
+                    [:li.application__search-hit-hakukohde-row--limitting-hakukohde
+                     @(subscribe [:application/hakukohde-label (:oid hakukohde)])]))]])
+       (if (seq should-be-higher)
+         (offending-priorization 
+          hakukohde-oid
+          (first should-be-higher)
+          hakukohde-oid)
+         (when (seq should-be-lower)
+           (offending-priorization 
+            hakukohde-oid 
+            hakukohde-oid 
+            (first should-be-lower))))]
+      [:div.application__selected-hakukohde-row--buttons
+       [read-more-link hakukohde-oid @(subscribe [:application/hakukohde-label hakukohde-oid])]
+       (cond (and haku-editable? hakukohde-editable?)
+             [selected-hakukohde-row-remove hakukohde-oid false]
+             (not hakukohde-editable?)
+             [selected-hakukohde-row-remove hakukohde-oid true]
+             haku-editable?
+             [selected-hakukohde-row-remove hakukohde-oid false])]]]))
 
 (defn- search-hit-hakukohde-row
   [hakukohde-oid]
@@ -179,36 +184,39 @@
         lang                 @(subscribe [:application/form-language])
         limit-reached?       (not-empty rajaavat-hakukohteet)
         disabled?            (boolean (or hakukohteet-full? (not hakukohde-editable?) limit-reached?))]
-    [:div.application__search-hit-hakukohde-row
-     {:role          "option"
-      :aria-selected (if hakukohde-selected? "true" "false")
-      :tab-index (when hakukohde-selected? 0)}
-     [:div.application__search-hit-hakukohde-row--content
-      [:div.application__hakukohde-header
-       {:id aria-header-id}
-       (hilight-text hakukohde-label search-term)]
-      [:div.application__hakukohde-description
-       {:id aria-description-id}
-       (hilight-text @(subscribe [:application/hakukohde-description hakukohde-oid]) search-term)]
-      (when (not hakukohde-editable?)
-        [:div.application__hakukohde-application-period-ended
-         [:i.zmdi.zmdi-lock]
-         (translations/get-hakija-translation :not-selectable-application-period-ended lang)])
-      (when (and (not hakukohde-selected?) limit-reached?)
-        [:div.application__search-hit-hakukohde-row--limit-reached
-         {:id        aria-limit-id
-          :aria-live "polite"}
-         [:h3.application__search-hit-hakukohde-row--limit-reached-heading
-          (translations/get-hakija-translation :application-limit-reached-in-hakukohderyhma lang)]
-         [:ul
-          (doall (for [hakukohde rajaavat-hakukohteet]
-                   ^{:key (str "limitting-hakukohde-" (:oid hakukohde))}
-                   [:li.application__search-hit-hakukohde-row--limitting-hakukohde
-                    @(subscribe [:application/hakukohde-label (:oid hakukohde)])]))]])]
+    [:li.application__search-hit-hakukohde-row
+     {:class (when hakukohde-selected? "application__search-hit-hakukohde-row--selected")}
+     [:div.application__search-hit-hakukohde-row--main
+      [:div.application__search-hit-hakukohde-row--content
+       [:div.application__hakukohde-header
+        {:id aria-header-id}
+        (hilight-text hakukohde-label search-term)]
+       [:div.application__hakukohde-description
+        {:id aria-description-id}
+        (hilight-text @(subscribe [:application/hakukohde-description hakukohde-oid]) search-term)]
+       (when (not hakukohde-editable?)
+         [:div.application__hakukohde-application-period-ended
+          [:i.zmdi.zmdi-lock]
+          (translations/get-hakija-translation :not-selectable-application-period-ended lang)])
+       (when (and (not hakukohde-selected?) limit-reached?)
+         [:div.application__search-hit-hakukohde-row--limit-reached
+          {:id        aria-limit-id
+           :aria-live "polite"}
+          [:h3.application__search-hit-hakukohde-row--limit-reached-heading
+           (translations/get-hakija-translation :application-limit-reached-in-hakukohderyhma lang)]
+          [:ul
+           (doall (for [hakukohde rajaavat-hakukohteet]
+                    ^{:key (str "limitting-hakukohde-" (:oid hakukohde))}
+                    [:li.application__search-hit-hakukohde-row--limitting-hakukohde
+                     @(subscribe [:application/hakukohde-label (:oid hakukohde)])]))]])]
+       [read-more-link hakukohde-oid hakukohde-label]]
      [:div.application__search-hit-hakukohde-row--buttons
       (if hakukohde-selected?
-        [:i.zmdi.zmdi-check.zmdi-hc-2x.application__search-hit-hakukohde-row--selected-check
-         {:aria-hidden "true"}]
+        [:<>
+         [:i.zmdi.zmdi-check.zmdi-hc-2x.application__search-hit-hakukohde-row--selected-check
+          {:aria-hidden "true"}]
+         [:span.visually-hidden
+          (str (translations/get-hakija-translation :application-study-program-added lang) hakukohde-label)]]
         [:button.application__search-hit-hakukohde-row--select-button
          {:data-hakukohde-oid hakukohde-oid
           ;; Tämä todennäköisesti rikkoutuu React 18:n createRoot-juuren kanssa, koska sen automaattinen batching 
@@ -229,8 +237,13 @@
                                         (fn []
                                           (let [new-buttons (array-seq (.querySelectorAll results nav-sel))
                                                 n           (count new-buttons)]
-                                            (when (pos? n)
-                                              (.focus (nth new-buttons (min idx (dec n))))))))))))
+                                            ;; Lisätty rivi ilman Lue lisää -linkkiä ei ole navigointikohde. Jos muita
+                                            ;; kohteita ei ole, fokus palautetaan hakukenttään, ettei se katoa.
+                                            (if (pos? n)
+                                              (.focus (nth new-buttons (min idx (dec n))))
+                                              (some-> (.closest results ".application__hakukohde-selection")
+                                                      (.querySelector ".application__form-text-input-in-box")
+                                                      (.focus))))))))))
           :aria-disabled      (str disabled?)
           :aria-label         (str
                                 (translations/get-hakija-translation :add-application-option lang)
@@ -241,9 +254,19 @@
                                 aria-description-id)}
          (translations/get-hakija-translation :add lang)])]]))
 
+(defn- nav-target
+  "Palauttaa nuolinavigoinnin kohteen, jota fokusoitu elementti vastaa. Jos fokus on hakutulosrivin
+   muussa elementissä (esim. lisäämättömän hakukohteen Lue lisää -linkissä), kohteena on saman rivin
+   navigointikohde."
+  [active]
+  (if (.matches active nav-sel)
+    active
+    (some-> (.closest active ".application__search-hit-hakukohde-row")
+            (.querySelector nav-sel))))
+
 (defn- find-button-idx [container]
   (let [buttons (array-seq (.querySelectorAll container nav-sel))
-        active  (.-activeElement js/document)]
+        active  (some-> (.-activeElement js/document) nav-target)]
     [buttons (count (take-while #(not= % active) buttons))]))
 
 (defn- hakukohde-selection-search
@@ -313,12 +336,7 @@
            :title            (translations/get-hakija-translation :search-application-options @lang)
            :placeholder      (translations/get-hakija-translation :search-application-options @lang)
            :value            @search-input
-           :role             "combobox"
-           :aria-haspopup    "listbox"
-           ; hakutulokset ovat aina auki, kun hakuvalikkokin on auki
-           :aria-expanded    "true"
-           :aria-controls    "hakukohde-search-listbox"
-           :aria-autocomplete "list"}]
+           :aria-controls    "hakukohde-search-results"}]
          (when (not (empty? @search-input))
            [:div.application__form-clear-text-input-in-box
             [:button.a-button
@@ -332,20 +350,23 @@
              [:i.zmdi.zmdi-close {:aria-hidden "true"}]]])]
         [:p#hakukohde-search-results-label.visually-hidden
          (translations/get-hakija-translation :hakukohde-search-results @lang)]
+        ;; Hakutulokset ovat tavallinen lista eivätkä listbox, koska riveillä on useita toimintoja
+        ;; (Lue lisää -linkki ja Lisää-painike). Listboxin vaihtoehtojen sisällä ei saa olla linkkejä
+        ;; eikä painikkeita, ja ruudunlukijat voivat silloin aktivoida väärän elementin.
         [:div.application__hakukohde-selection-search-results
-         {:on-key-down     on-results-keydown
-          :role            "listbox"
-          :id              "hakukohde-search-listbox"
-          :aria-labelledby "hakukohde-search-results-label"}
+         {:on-key-down on-results-keydown
+          :id          "hakukohde-search-results"}
          (if (and
                (empty? @hakukohde-hits)
                (not (clojure.string/blank? @search-input)))
            [:div.application__hakukohde-selection-search-no-hits
             {:role "status"}
             (translations/get-hakija-translation :no-hakukohde-search-hits @lang)]
-           (for [hakukohde-oid @hakukohde-hits]
-             ^{:key (str "found-hakukohde-row-" hakukohde-oid)}
-             [search-hit-hakukohde-row hakukohde-oid]))]
+           [:ul.application__hakukohde-selection-search-results-list
+            {:aria-labelledby "hakukohde-search-results-label"}
+            (for [hakukohde-oid @hakukohde-hits]
+              ^{:key (str "found-hakukohde-row-" hakukohde-oid)}
+              [search-hit-hakukohde-row hakukohde-oid])])]
         (when @(subscribe [:application/show-more-hakukohdes?])
           [:div.application__show_more_hakukohdes_container
            [:button.application__show_more_hakukohdes
@@ -371,7 +392,7 @@
          [:button.a-button.application__hakukohde-selection-open-search
           {:type "button"
            :aria-expanded (boolean search-open?)
-           :aria-controls "hakukohde-search-listbox"
+           :aria-controls "hakukohde-search-results"
            :on-click hakukohde-search-toggle-event-handler}
           (translations/get-hakija-translation :add-application-option lang)]]))))
 
