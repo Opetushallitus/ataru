@@ -301,7 +301,8 @@
                               :haku             (:haku application)
                               :content          {:answers answers}
                               :person_oid       (:person-oid application)
-                              :tunnistautuminen {:session oppija-session}} ;todo, how does session info work for application edits? Currently, the info is simply copied from the previous version in sql.
+                              ; Istunnon avain on kirjautumistunniste, joten sitä ei tallenneta hakemukselle.
+                              :tunnistautuminen {:session (some-> oppija-session (dissoc :key))}}
         new-application      (if (contains? application :key)
                                (queries/yesql-add-application-version<! application-to-store connection)
                                (queries/yesql-add-application<! application-to-store connection))

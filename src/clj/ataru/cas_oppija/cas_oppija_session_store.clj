@@ -14,13 +14,13 @@
 
 (defn generate-new-random-key [] (str (UUID/randomUUID)))
 (defn persist-session! [key ticket data]
-  (log/info "Persisting session with key" key ", ticket" ticket ", data" data)
+  ; Istunnon avain on kirjautumistunniste, joten sitä ei kirjata lokiin.
+  (log/info "Persisting oppija session, auth-type" (:auth-type data))
   (exec :db yesql-add-oppija-session-query! {:key key
                                              :ticket ticket
                                              :data data}))
 
 (defn read-session [key]
-  (log/info "Read session by key" key)
   (when key
     (if-let [full-session (first (exec-conn :db yesql-read-oppija-session-query {:key key}))]
       (assoc full-session :logged-in true)

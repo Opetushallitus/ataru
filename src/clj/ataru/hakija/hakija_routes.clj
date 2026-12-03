@@ -217,7 +217,7 @@
       :query-params [{ticket :- s/Str nil}
                      {target :- s/Str nil}
                      {lang :- s/Str nil}]
-      (log/info "login with lang" lang ",ticket" ticket ". Redirect-to" target ". Cookies" (get-in request [:cookies "oppija-session" :value]))
+      (log/info "login with lang" lang ",ticket" ticket ". Redirect-to" target)
       (try
         (if (nil? ticket)
           (response/found
@@ -352,7 +352,9 @@
             oppija-session-from-db (when tunnistautunut?
                                      (some-> (get-in request [:cookies "oppija-session" :value])
                                              (oss/read-session)))]
-        (log/info "Submit application, tunnistautunut" tunnistautunut? ", session" oppija-session-from-db)
+        (log/info "Submit application, tunnistautunut" tunnistautunut?
+                  ", session logged in" (:logged-in oppija-session-from-db)
+                  ", auth-type" (get-in oppija-session-from-db [:data :auth-type]))
         (match (hakija-application-service/handle-application-submit
                  form-by-id-cache
                  koodisto-cache
