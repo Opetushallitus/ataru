@@ -888,6 +888,7 @@
                                                 (s/optional-key :active?)         s/Bool}]
    (s/optional-key :hakukohde)                (s/maybe s/Str)
    (s/optional-key :state-name)               HakukohdeReviewTypeNames
+   (s/optional-key :own?)                     s/Bool
    (s/optional-key :created-time)             java.time.ZonedDateTime})
 
 (s/defschema Review
@@ -947,9 +948,13 @@
 (defn- length-at-most-200 [s]
   (<= (count s) 200))
 
+(def information-request-recipient-targets #{"hakija" "huoltajat" "hakija_ja_huoltajat"})
+
+(s/defschema InformationRequestRecipientTarget (apply s/enum information-request-recipient-targets))
+
 (s/defschema NewInformationRequest (s/constrained
                                      {:subject         (s/constrained s/Str length-at-most-200)
-                                      (s/optional-key :recipient-target) s/Str
+                                      :recipient-target InformationRequestRecipientTarget
                                       :message         s/Str
                                       :application-key s/Str
                                       :add-update-link s/Bool
