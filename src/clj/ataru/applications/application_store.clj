@@ -1510,6 +1510,20 @@
        (exec-db :db queries/yesql-applications-authorization-data
                 {:application_keys application-keys})))
 
+(def ^:private nonexistent-application-keys-chunk-size 10000)
+
+(defn nonexistent-application-keys
+  "Hakee hakemukset erissä, koska jokainen avain on kyselyssä oma parametrinsa
+   ja PostgreSQL-ajuri sallii enintään 65535 parametria per kysely."
+  [application-keys]
+  (let [distinct-keys (distinct application-keys)
+        existing-keys (->> distinct-keys
+                           (partition-all nonexistent-application-keys-chunk-size)
+                           (mapcat applications-authorization-data)
+                           (map :key)
+                           set)]
+    (vec (remove existing-keys distinct-keys))))
+
 (defn persons-applications-authorization-data [person-oids]
   (map ->kebab-case-kw
        (exec-db :db queries/yesql-persons-applications-authorization-data
