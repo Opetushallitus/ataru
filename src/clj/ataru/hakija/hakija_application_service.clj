@@ -389,7 +389,7 @@
     (when (not-empty cannot-edit-fields)
       (log/warnf "Skipping uneditable updated answers in application %s: %s" (:key latest-application) (str (vec cannot-edit-fields))))
     (when (not-empty hakeminen-tunnistautuneena-validation-errors)
-      (log/error "Error(s) when validating fields from oppija-session" oppija-session ":" (pr-str hakeminen-tunnistautuneena-validation-errors)))
+      (log/error "Error(s) when validating fields from oppija-session, auth-type" (get-in oppija-session [:data :auth-type]) ":" (pr-str hakeminen-tunnistautuneena-validation-errors)))
     (cond
       (and tunnistautunut? (not (:logged-in oppija-session)))
       {:passed? false
@@ -621,7 +621,7 @@
    oppija-session
    koski-service
    attachment-deadline-service]
-  (log/info "Application submitted:" application)
+  (log/info "Application submitted:" (dissoc application :answers))
   (let [answers-empty-removed (remove-empty-answers (:answers application))
         application-empty-answers-removed (assoc application :answers answers-empty-removed)
         {:keys [passed? id]
@@ -689,7 +689,7 @@
    liiteri-cas-client
    _
    attachment-deadline-service]
-  (log/info "Application edited:" input-application)
+  (log/info "Application edited:" (dissoc input-application :answers))
   (let [answers-empty-removed (remove-empty-answers (:answers input-application))
         application-empty-answers-removed (assoc input-application :answers answers-empty-removed)
         {:keys [passed? id application key]

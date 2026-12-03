@@ -359,8 +359,7 @@
                                     locked? (:locked session-data)]
                                 (when (and locked?
                                            (not= oppija-session-value hakemus-value))
-                                  (format "Hakemus-answer '%s' does not equal session-answer '%s' for key %s"
-                                          hakemus-value oppija-session-value key))))]
+                                  (format "Hakemus-answer does not equal session-answer for key %s" key))))]
       (filter #(some? %) (conj (vec validation-result)
                                (finnish-citizenship-validation-error answers-by-key oppija-session
                                                                      kk-application-payment-haku?))))))
