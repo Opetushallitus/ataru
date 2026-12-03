@@ -23,7 +23,8 @@
             [ataru.hakija.handlers-util :as handlers-util]
             [ataru.hakija.application :refer [create-initial-answers
                                               create-application-to-submit
-                                              extract-wrapper-sections]]
+                                              extract-wrapper-sections
+                                              virkailija-mode?]]
             [ataru.hakija.application.field-visibility :as field-visibility]
             [ataru.component-data.value-transformers :as value-transformers]
             [cljs-time.core :as c]
@@ -125,6 +126,27 @@
       {:db       db
        :dispatch [:application/default-handle-error response]})))
 
+(defn- with-virkailija
+  "Tallentaa virkailijan tunnisteen: salaisuuden (merkkijono) tai virkailijan istunnon ({:virkailija-session ...})."
+  [db virkailija]
+  (cond (string? virkailija) (assoc-in db [:application :virkailija-secret] virkailija)
+        (map? virkailija)    (assoc-in db [:application :virkailija-session] (:virkailija-session virkailija))
+        :else                db))
+
+(defn- get-application-by-virkailija-session
+  [{:keys [db]} [_ application-key rewrite?]]
+  {:db   db
+   :http {:method  :get
+          :url     (str "/hakemus/api/virkailija/application/" application-key
+                        (when rewrite? "?rewrite=true"))
+          :handler [:application/handle-get-application {:virkailija-session {:application-key application-key
+                                                                               :rewrite?        rewrite?}}]}})
+
+(reg-event-fx
+  :application/get-application-by-virkailija-session
+  [check-schema-interceptor]
+  get-application-by-virkailija-session)
+
 (defn- get-application-by-virkailija-secret
   [{:keys [db]} [_ virkailija-secret]]
   {:db   db
@@ -143,7 +165,7 @@
   (fn [{:keys [db]} [_ form-key virkailija-secret]]
     {:db   (cond-> db
                    (some? virkailija-secret)
-                   (assoc-in [:application :virkailija-secret] virkailija-secret))
+                   (with-virkailija virkailija-secret))
      :http {:method  :get
             :url     (str "/hakemus/api/form/"
                           form-key
@@ -158,7 +180,7 @@
   (fn [{:keys [db]} [_ hakukohde-oid virkailija-secret]]
     {:db   (cond-> (assoc-in db [:application :preselected-hakukohde-oids] [hakukohde-oid])
                    (some? virkailija-secret)
-                   (assoc-in [:application :virkailija-secret] virkailija-secret))
+                   (with-virkailija virkailija-secret))
      :http {:method  :get
             :url     (str "/hakemus/api/hakukohde/"
                           hakukohde-oid
@@ -298,7 +320,7 @@
   (fn [{:keys [db]} [_ haku-oid hakukohde-oids virkailija-secret]]
     {:db   (cond-> (assoc-in db [:application :preselected-hakukohde-oids] hakukohde-oids)
                    (some? virkailija-secret)
-                   (assoc-in [:application :virkailija-secret] virkailija-secret))
+                   (with-virkailija virkailija-secret))
      :http {:method  :get
             :url     (str "/hakemus/api/haku/"
                           haku-oid
@@ -329,9 +351,15 @@
   (when-not (-> db :application :submit-status)
     {:db   (-> db (assoc-in [:application :submit-status] :submitting) (dissoc :error))
      :http {:method        method
-            :url           (if (some? (get-in db [:application :oppija-edit-key]))
-                             "/hakemus/api/oppija/application"
-                             "/hakemus/api/application")
+            :url           (cond (some? (get-in db [:application :oppija-edit-key]))
+                                 "/hakemus/api/oppija/application"
+
+                                 (some? (get-in db [:application :virkailija-session]))
+                                 (str "/hakemus/api/virkailija/application"
+                                      (when (get-in db [:application :virkailija-session :rewrite?]) "?rewrite=true"))
+
+                                 :else
+                                 "/hakemus/api/application")
             :post-data     (create-application-to-submit (:application db)
                                                          (:form db)
                                                          (get-in db [:form :selected-language])
@@ -717,7 +745,7 @@
   [check-schema-interceptor]
   (fn [{:keys [db]} _]
     (let [selection-limited (selection-limits db)
-          virkailija-secret (get-in db [:application :virkailija-secret])
+          virkailija? (virkailija-mode? (:application db))
           hakija-secret (get-in db [:application :secret])
           oppija-edit-key (get-in db [:application :oppija-edit-key])
           form-allows-hakeminen-tunnistautuneena? (get-in db [:form :properties :allow-hakeminen-tunnistautuneena] false)
@@ -732,7 +760,7 @@
                       (when (some? oppija-edit-key)
                         [:application/get-oppija-session-for-edit])
                       (when (and
-                              (clojure.string/blank? virkailija-secret)
+                              (not virkailija?)
                               (clojure.string/blank? hakija-secret)
                               (nil? oppija-edit-key)
                               form-allows-hakeminen-tunnistautuneena?
@@ -746,7 +774,7 @@
 
 (defn- handle-get-application [{:keys [db]}
                                [_
-                                {:keys [secret virkailija-secret oppija-edit-key]}
+                                {:keys [secret virkailija-secret oppija-edit-key virkailija-session]}
                                 response]]
   (let [{:keys [application person form koski-tutkinnot edit-deadline]} (:body response)
         [secret-kwd secret-val]           (cond (not (clojure.string/blank? secret))
@@ -754,6 +782,9 @@
 
                                                 (some? oppija-edit-key)
                                                 [:oppija-edit-key oppija-edit-key]
+
+                                                (some? virkailija-session)
+                                                [:virkailija-session virkailija-session]
 
                                                 :else
                                                 [:virkailija-secret virkailija-secret])
@@ -1331,7 +1362,7 @@
                             :editing?                     (get-in db [:application :editing?])
                             :group-idx                    question-group-idx
                             :field-idx                    data-idx
-                            :virkailija?                  (contains? (:application db) :virkailija-secret)
+                            :virkailija?                  (virkailija-mode? (:application db))
                             :try-selection                (partial try-selection
                                                                    db
                                                                    form-key
@@ -1468,7 +1499,7 @@
                             :answers-by-key               (get-in db [:application :answers])
                             :field-descriptor             field-descriptor
                             :editing?                     (get-in db [:application :editing?])
-                            :virkailija?                  (contains? (:application db) :virkailija-secret)
+                            :virkailija?                  (virkailija-mode? (:application db))
                             :on-validated                 (fn [[valid? errors]]
                                                             (dispatch [:application/set-multiple-choice-option-valid
                                                                        field-descriptor
@@ -1531,7 +1562,7 @@
      :answers-by-key               (get-in db [:application :answers])
      :field-descriptor             field-descriptor
      :editing?                     (get-in db [:application :editing?])
-     :virkailija?                  (contains? (:application db) :virkailija-secret)
+     :virkailija?                  (virkailija-mode? (:application db))
      :on-validated                 (fn [[valid? errors]]
                                      (dispatch [:application/set-attachment-valid
                                                 field-descriptor

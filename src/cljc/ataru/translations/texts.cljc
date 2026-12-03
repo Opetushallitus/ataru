@@ -575,6 +575,12 @@
    :oppija-edit-session-not-found               {:fi "Muutoksia ei tallennettu, koska istuntosi ei ole enää voimassa. Avaa hakemus uudelleen Oma Opintopolusta ja tee muutokset uudelleen."
                                                  :sv "Ändringarna sparades inte eftersom din session inte längre är giltig. Öppna ansökan på nytt via Min Studieinfo och gör ändringarna på nytt."
                                                  :en "Your changes were not saved because your session is no longer valid. Open the application again in My Studyinfo and make the changes again."}
+   :virkailija-session-not-found                {:fi "Virkailijan istunto on päättynyt. Avaa hakemus uudelleen virkailijan näkymästä."
+                                                 :sv "Tjänstemannens session har gått ut. Öppna ansökan på nytt i tjänstemannavyn."
+                                                 :en "The official's session has ended. Open the application again from the officials' view."}
+   :virkailija-session-not-authorized           {:fi "Sinulla ei ole oikeutta muokata tätä hakemusta."
+                                                 :sv "Du har inte rätt att ändra denna ansökan."
+                                                 :en "You do not have the right to modify this application."}
    :oppija-session-not-found                    {:fi "Hakemuksesi tallentaminen ei onnistunut, koska istuntosi ei ole enää voimassa. Voit lähettää uuden hakemuksen kirjautumalla uudelleen tai ilman kirjautumista."
                                                  :sv "Din ansökan kunde inte sparas eftersom din session har utgått. Du kan skicka en ny ansökan genom att logga in på nytt eller utan inloggning."
                                                  :en "Your session has expired and your application has not been saved. You can send a new application by logging in again. You can also send a new application without identification."}

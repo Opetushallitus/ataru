@@ -484,9 +484,9 @@ WHERE a.key = :application_key AND
                   WHERE a2.key = a.key AND
                         a2.id > a.id);
 
--- name: yesql-get-latest-application-by-key-for-oppija
--- Hakemuksen viimeisin versio oppijan sessiopohjaista muokkausta varten. Palauttaa samat tiedot kuin
--- yesql-get-latest-application-by-secret.
+-- name: yesql-get-latest-application-by-key-for-edit
+-- Hakemuksen viimeisin versio oppijan tai virkailijan sessiopohjaista muokkausta varten. Palauttaa samat
+-- tiedot kuin yesql-get-latest-application-by-secret.
 SELECT
   a.id,
   a.person_oid,
