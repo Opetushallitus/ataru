@@ -1027,7 +1027,7 @@
         :body [body {:message-and-subject {:message s/Str
                                            :subject s/Str}
                      :add-update-link     s/Bool
-                     :recipient-target    s/Str
+                     :recipient-target    ataru-schema/InformationRequestRecipientTarget
                      :application-keys    [s/Str]}]
         :summary "Send information requests to multiple applicants"
         :return {}

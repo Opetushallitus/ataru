@@ -12,6 +12,7 @@
             [ataru.fixtures.synthetic-application :as synthetic-application-fixtures]
             [ataru.forms.form-store :as form-store]
             [ataru.forms.hakukohderyhmat :as hakukohderyhmat]
+            [ataru.information-request.information-request-service :as information-request-service]
             [ataru.applications.application-store :as application-store]
             [ataru.kayttooikeus-service.kayttooikeus-service :as kayttooikeus-service]
             [ataru.kk-application-payment.kk-application-payment :as payment]
@@ -877,6 +878,50 @@
          (repeat n (assoc application-fixtures/bug2139-application :form (:id fixtures/minimal-form))))
        (map get-application-by-id)
        (map :key)))
+
+(defn- post-mass-information-request [recipient-target application-keys]
+  (-> (mock/request :post "/lomake-editori/api/applications/mass-information-request"
+                    (json/generate-string (cond-> {:message-and-subject {:message "Viesti"
+                                                                         :subject "Otsikko"}
+                                                   :add-update-link     false
+                                                   :application-keys    application-keys}
+                                            (some? recipient-target)
+                                            (assoc :recipient-target recipient-target))))
+      (update-in [:headers] assoc "cookie" (login @virkailija-routes "SUPERUSER"))
+      (mock/content-type "application/json")
+      ((deref virkailija-routes))
+      parse-body))
+
+(defn- should-list-allowed-recipient-targets [resp]
+  (let [error (get-in resp [:body :errors :recipient-target])]
+    (doseq [allowed ["hakija" "huoltajat" "hakija_ja_huoltajat"]]
+      (should-contain allowed error))))
+
+(describe "Information request recipient target validation"
+          (tags :unit :information-request-recipient-target)
+
+          (it "Should reject mass information request with unknown recipient target and list allowed values"
+              (let [calls (atom 0)]
+                (with-redefs [information-request-service/mass-store (fn [& _] (swap! calls inc))]
+                  (doseq [recipient-target ["string" "" "Hakija"]]
+                    (let [resp (post-mass-information-request recipient-target (init-application-keys 1))]
+                      (should= 400 (:status resp))
+                      (should-list-allowed-recipient-targets resp))))
+                (should= 0 @calls)))
+
+          (it "Should reject mass information request without recipient target"
+              (let [calls (atom 0)]
+                (with-redefs [information-request-service/mass-store (fn [& _] (swap! calls inc))]
+                  (should= 400 (:status (post-mass-information-request nil (init-application-keys 1)))))
+                (should= 0 @calls)))
+
+          (it "Should accept mass information request with each allowed recipient target"
+              (let [targets (atom [])]
+                (with-redefs [information-request-service/mass-store (fn [information-request & _]
+                                                                       (swap! targets conj (:recipient-target information-request)))]
+                  (doseq [recipient-target ["hakija" "huoltajat" "hakija_ja_huoltajat"]]
+                    (should= 202 (:status (post-mass-information-request recipient-target (init-application-keys 1))))))
+                (should= ["hakija" "huoltajat" "hakija_ja_huoltajat"] @targets))))
 
 (describe "Review note audit logging"
           (tags :unit :review-note-audit)
