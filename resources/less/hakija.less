@@ -3139,98 +3139,97 @@ i.arkistoitu {
 
 }
 
-.application__ht-notification-overlay {
-  background-color: @dark-overlay;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  position: fixed;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+.application__ht-notification-dialog {
+  margin: 2 * @total-banner-height auto auto;
+  background-color: white;
+  color: inherit;
+  width: 60%;
   min-width: 300px;
+  max-width: 1000px;
+  border: 3px solid @primary-green-700;
+  padding: 1.5rem 2rem;
+  box-shadow: 0 6px 6px rgba(0,0,0,0.60);
+  text-align: left;
 
-  .application__ht-notification-container {
-    margin-top: 2 * @total-banner-height;
-    background-color: white;
-    width: 60%;
-    max-width: 1000px;
-    border: 3px solid @primary-green-700;
-    padding: 1.5rem 2rem;
-    box-shadow: 0 6px 6px rgba(0,0,0,0.60);
+  &[open] {
     display: flex;
     flex-direction: column;
-    justify-content: left;
     align-items: flex-start;
-    text-align: left;
+  }
 
+  &::backdrop {
+    background-color: @dark-overlay;
+  }
+
+  .application__ht-notification-top-container {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    width: 100%;
+    justify-content: space-between;
+    gap: 1rem;
+
+    .application__ht-notification-title {
+      font-size: 36px;
+      font-weight: bold;
+      margin: 0.67em 0;
+
+      &:focus {
+        outline: none;
+      }
+    }
+
+    .application__ht-notification-close {
+      display: flex;
+      padding: 0;
+      border: none;
+      background: none;
+      color: inherit;
+      cursor: pointer;
+
+      &:focus-visible {
+        outline: 2px solid @primary-green-700;
+        outline-offset: 2px;
+      }
+    }
+  }
+
+  p,
+  .application__ht-notification-button {
+    font-size: 18px;
+  }
+
+  .application__ht-notification-button {
+    .primary-button;
+    background: @primary-green-700;
+    height: 40px;
+    color: white;
+    text-align: center;
+    width: 100%;
+    max-width: 300px;
+    margin-top: 20px;
+  }
+
+  @media only screen and (max-width: @desktop-content-width) {
+    margin-top: @total-banner-height-mobile + 20px;
+    width: 92%;
+    border: 2px solid @button-blue;
+    box-shadow: 0 4px 4px rgba(0, 0, 0, 0.60);
+    font-size: 16px;
 
     .application__ht-notification-top-container {
-      display: flex;
-      flex-direction: row;
-      width: 100%;
-      justify-content: space-between;
-
       .application__ht-notification-title {
-        font-size: 36px;
-      }
-
-      .application__ht-notification-close {
-        align-self: normal;
-        align-items: flex-start;
-
-        i {
-          display: flex;
-
-          &:hover {
-            cursor: pointer;
-          }
-        }
+        font-size: 26px;
       }
     }
 
     p,
     .application__ht-notification-button {
-      font-size: 18px;
+      font-size: 16px;
     }
-
 
     .application__ht-notification-button {
-      .primary-button;
-      background: @primary-green-700;
-      height: 40px;
-      color: white;
-      text-align: center;
-      width: 100%;
-      max-width: 300px;
-      margin-top: 20px;
-    }
-  }
-
-  @media only screen and (max-width: @desktop-content-width) {
-    .application__ht-notification-container {
-      margin-top: @total-banner-height-mobile + 20px;
-      width: 92%;
-      padding: 1.5rem 2rem;
-      border: 2px solid @button-blue;
-      box-shadow: 0 4px 4px rgba(0, 0, 0, 0.60);
-      font-size: 16px;
-
-      .application__ht-notification-top-container {
-        .application__ht-notification-title {
-          font-size: 26px;
-        }
-      }
-
-      p,
-      .application__ht-notification-button {
-        font-size: 16px;
-      }
-
-      .application__ht-notification-button {
-        margin-top: 0.5rem;
-      }
+      margin-top: 0.5rem;
     }
   }
 }

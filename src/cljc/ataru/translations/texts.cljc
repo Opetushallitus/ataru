@@ -734,6 +734,9 @@
    :ht-logout-confirmation-text                 {:fi "Et ole vielä lähettänyt hakemustasi, etkä voi tallentaa sitä keskeneräisenä. Jos kirjaudut ulos, täyttämiäsi tietoja ei tallenneta. Et voi tallentaa hakemustasi keskeneräisenä."
                                                  :sv "Du har inte ännu skickat din ansökan och du kan inte heller spara den som halvfärdig. Om du loggar ut, sparas inte de uppgifter som du fyllt i."
                                                  :en "You have not sent your application yet. You cannot save the application as a draft. If you log out, the information you filled in will not be saved."}
+   :ht-logout-confirmation-edit-text            {:fi "Jos kirjaudut ulos, tallentamattomat muutoksesi menetetään."
+                                                 :sv "Om du loggar ut förloras de ändringar som du inte har sparat."
+                                                 :en "If you log out, the changes you have not saved will be lost."}
    :ht-kirjaudu-ulos                            {:fi "Kirjaudu ulos"
                                                  :sv "Logga ut"
                                                  :en "Log out"}
@@ -767,6 +770,24 @@
    :ht-session-expiring-text-variable           {:fi "Sinut kirjataan %d min päästä ulos palvelusta ja hakemustasi ei tallenneta, jos et lähetä hakemustasi sitä ennen."
                                                  :sv "Du loggas ut ur tjänsten om %d minuter. Din ansökan sparas inte om du inte har skickat in din ansökan före utloggningen."
                                                  :en "You will be logged out of the service in %d minutes. If you do not send your application before that, the application will not be saved."}
+   :ht-session-expiring-edit-text-variable      {:fi "Sinut kirjataan %d min päästä ulos palvelusta, eikä muutoksiasi tallenneta, jos et lähetä niitä sitä ennen."
+                                                 :sv "Du loggas ut ur tjänsten om %d minuter. Dina ändringar sparas inte om du inte har skickat dem före utloggningen."
+                                                 :en "You will be logged out of the service in %d minutes. If you do not send your changes before that, they will not be saved."}
+   :ht-session-expired-edit-text                {:fi "Istunto vanhentui ja sinut on kirjattu ulos palvelusta. Muutoksiasi ei ole tallennettu."
+                                                 :sv "Sessionen löpte ut och du har loggats ut ur tjänsten. Dina ändringar sparades inte."
+                                                 :en "The session has expired and you have been logged out of the service. Your changes have not been saved."}
+   :ht-edit-time-header                         {:fi "Hakemuksen muokkaaminen"
+                                                 :sv "Ändring av ansökan"
+                                                 :en "Modifying the application"}
+   :ht-edit-time-session-text                   {:fi "Kirjautuminen on voimassa neljä tuntia kirjautumisesta. Voit muokata hakemustasi %s asti. Muista lähettää muutokset ennen sitä, muuten niitä ei tallenneta."
+                                                 :sv "Inloggningen gäller i fyra timmar från inloggningen. Du kan ändra din ansökan till %s. Kom ihåg att skicka ändringarna före det, annars sparas de inte."
+                                                 :en "A login is valid for four hours from logging in. You can modify your application until %s. Remember to send your changes before that, otherwise they will not be saved."}
+   :ht-edit-time-deadline-text                  {:fi "Voit muokata hakemustasi %s asti, jolloin muokkausaika päättyy. Muista lähettää muutokset ennen sitä, muuten niitä ei tallenneta."
+                                                 :sv "Du kan ändra din ansökan till %s, då tiden för ändringar går ut. Kom ihåg att skicka ändringarna före det, annars sparas de inte."
+                                                 :en "You can modify your application until %s, when the modification period ends. Remember to send your changes before that, otherwise they will not be saved."}
+   :ht-edit-time-button                         {:fi "Selvä"
+                                                 :sv "Okej"
+                                                 :en "OK"}
    :ht-session-expired-header                   {:fi "Istunto on vanhentunut"
                                                  :sv "Sessionen har löpt ut"
                                                  :en "The session has expired"}

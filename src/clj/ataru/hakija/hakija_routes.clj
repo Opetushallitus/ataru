@@ -166,9 +166,15 @@
           (response/not-found "Not found"))
         (response/not-found "Not found")))
     (api/POST "/fake-strong-auth-session" [:as request]
+      :query-params [{person-oid :- s/Str nil}
+                     {home-town :- s/Str nil}]
       (if (is-dev-env?)
         (let [new-session-key (oss/generate-new-random-key)]
-          (oss/persist-session! new-session-key "fake-strong-auth" (fake-strong-oppija-session-data) (user-agent request))
+          (oss/persist-session! new-session-key "fake-strong-auth"
+                                (cond-> (fake-strong-oppija-session-data)
+                                  (some? person-oid) (assoc :person-oid person-oid)
+                                  (some? home-town) (assoc-in [:fields :home-town :value] home-town))
+                                (user-agent request))
           (-> (response/ok {:session-key new-session-key})
               (update :cookies (fn [cookies]
                                  (assoc cookies :oppija-session (oppija-session-cookie new-session-key))))))
@@ -485,7 +491,8 @@
                                  hakukohderyhma-settings-cache
                                  audit-logger
                                  (:session request)
-                                 {:oppija application-key}
+                                 {:oppija               application-key
+                                  :session-seconds-left (:seconds_left oppija-session)}
                                  liiteri-cas-client
                                  koski-service
                                  attachment-deadline-service
