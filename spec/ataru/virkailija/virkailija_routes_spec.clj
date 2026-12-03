@@ -1,5 +1,6 @@
 (ns ataru.virkailija.virkailija-routes-spec
-  (:require [ataru.applications.application-service :as application-service]
+  (:require [ataru.applications.application-access-control :as application-access-control]
+            [ataru.applications.application-service :as application-service]
             [ataru.application.review-states :as review-states]
             [ataru.applications.field-deadline]
             [ataru.background-job.job :as job]
@@ -1084,6 +1085,41 @@
                       (should= 200 (:status resp))
                       (should= recipient-target (get-in resp [:body :recipient-target])))))
                 (should= ["hakija" "huoltajat" "hakija_ja_huoltajat"] @targets))))
+
+(describe "Information request to nonexistent application"
+          (tags :unit :information-request-nonexistent-application)
+
+          (it "Should return http 404 for single information request to nonexistent application"
+              (let [calls (atom 0)]
+                (with-redefs [information-request-service/store (fn [& _] (swap! calls inc))]
+                  (let [resp (post-information-request "hakija" "1.2.246.562.11.00000000000000009999")]
+                    (should= 404 (:status resp))
+                    (should-contain "1.2.246.562.11.00000000000000009999" (get-in resp [:body :error]))))
+                (should= 0 @calls)))
+
+          (it "Should return http 400 listing nonexistent applications for mass information request"
+              (let [calls        (atom 0)
+                    existing-key (first (init-application-keys 1))]
+                (with-redefs [information-request-service/mass-store (fn [& _] (swap! calls inc))]
+                  (let [resp (post-mass-information-request "hakija" [existing-key
+                                                                      "1.2.246.562.11.00000000000000009998"
+                                                                      "1.2.246.562.11.00000000000000009999"])]
+                    (should= 400 (:status resp))
+                    (should= ["1.2.246.562.11.00000000000000009998"
+                              "1.2.246.562.11.00000000000000009999"]
+                             (get-in resp [:body :application-keys]))))
+                (should= 0 @calls)))
+
+          (it "Should return http 401 for single information request to nonexistent application without access"
+              (with-redefs [application-access-control/applications-access-authorized? (constantly false)]
+                (let [resp (post-information-request "hakija" "1.2.246.562.11.00000000000000009999")]
+                  (should= 401 (:status resp)))))
+
+          (it "Should return http 401 for mass information request to nonexistent applications without access"
+              (with-redefs [application-access-control/applications-access-authorized-including-opinto-ohjaaja? (constantly false)]
+                (let [resp (post-mass-information-request "hakija" ["1.2.246.562.11.00000000000000009999"])]
+                  (should= 401 (:status resp))
+                  (should-be-nil (get-in resp [:body :application-keys]))))))
 
 (describe "Review note audit logging"
           (tags :unit :review-note-audit)
