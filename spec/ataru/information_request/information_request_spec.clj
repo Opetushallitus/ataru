@@ -104,6 +104,20 @@
                                     send-reminder-time)))))
 
           (describe "recipient target"
+                    (it "should not store information request with unknown recipient target"
+                        (doseq [recipient-target ["string" "" nil]]
+                          (should-throw AssertionError
+                                        (ir-service/store
+                                          {:identity {:oid "1.2.246.562.11.11111111111"}}
+                                          {:subject          "Täydennyspyyntö"
+                                           :recipient-target recipient-target
+                                           :message          "Täydennyspyyntö viesti"
+                                           :application-key  @application-key
+                                           :add-update-link  true
+                                           :message-type     "information-request"}
+                                          runner)))
+                        (should= 0 (count (ir-store/get-information-requests @application-key))))
+
                     (it "should not start mass information request job with unknown recipient target"
                         (with-redefs [start-runner-job (stub :start-runner-job)]
                           (should-throw AssertionError

@@ -158,7 +158,8 @@
   {:pre [(-> information-request :subject u/not-blank?)
          (-> information-request :message u/not-blank?)
          (-> information-request :application-key u/not-blank?)
-         (-> information-request :message-type u/not-blank?)]}
+         (-> information-request :message-type u/not-blank?)
+         (valid-recipient-target? information-request)]}
   (jdbc/with-db-transaction [connection {:datasource (db/get-datasource :db)}]
     (store-in-tx session information-request job-runner connection)))
 
