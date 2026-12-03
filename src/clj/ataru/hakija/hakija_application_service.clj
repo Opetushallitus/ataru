@@ -300,10 +300,20 @@
                                          ohjausparametrit-service
                                          (:haku application)))
         hakukohteet                   (get-in tarjonta-info [:tarjonta :hakukohteet])
-        [rewrite? virkailija-secret] (if is-modify?
+        ; virkailija-secret kertoo, toimiiko virkailija: voimassa oleva salaisuus tai virkailijan istunto,
+        ; jonka oikeus hakemukseen on tarkistettu ennen kutsua (:virkailija-session-edit).
+        virkailija-session-edit      (:virkailija-session-edit application)
+        [rewrite? virkailija-secret] (cond
+                                       (some? virkailija-session-edit)
+                                       [(and is-modify? (boolean (:rewrite? virkailija-session-edit)))
+                                        (:oid virkailija-session-edit)]
+
+                                       is-modify?
                                        (if-let [rewrite-secret (valid-virkailija-rewrite-secret application)]
                                          [true rewrite-secret]
                                          [false (valid-virkailija-update-secret application)])
+
+                                       :else
                                        [false (valid-virkailija-create-secret application)])
         latest-application            (application-store/get-latest-version-of-application-for-edit rewrite? application)
         oppija-edit?                  (and is-modify? (some? (:oppija-edit-key application)))
@@ -453,7 +463,7 @@
 
       ; Sessiolla muokattaessa tallennus hylätään, jos hakemusta on muokattu sen avaamisen jälkeen (esim. toisessa
       ; välilehdessä). Muuten vanhempi näkymä korvaisi uudemmat muutokset ja poistaisi niiden liitteet.
-      (and oppija-edit?
+      (and (or oppija-edit? (and is-modify? (some? virkailija-session-edit)))
            (some? (:id application))
            (not= (:id application) (:id latest-application)))
       {:passed? false
@@ -602,7 +612,8 @@
 
 (defn- start-virkailija-edit-jobs
   [job-runner virkailija-secret application-id application]
-  (virkailija-edit/invalidate-virkailija-update-and-rewrite-secret virkailija-secret)
+  (when virkailija-secret
+    (virkailija-edit/invalidate-virkailija-update-and-rewrite-secret virkailija-secret))
   (if (some? (:person-oid application))
     (kk-application-payment-status-updater-job/start-update-kk-payment-status-for-application-id-job job-runner application-id)
     (start-person-creation-job job-runner application-id))
@@ -744,6 +755,7 @@
                        {:new       application-empty-answers-removed
                         :operation audit-log/operation-failed
                         :session   session
+                        :oid       (get-in application-empty-answers-removed [:virkailija-session-edit :oid])
                         :id        {:email (util/extract-email application-empty-answers-removed)}})
         (log/warn "Application failed verification" result)
         result))
@@ -785,7 +797,7 @@
                             oppija-session)
         virkailija-secret (:virkailija-secret application)]
     (if passed?
-      (if virkailija-secret
+      (if (or virkailija-secret (:virkailija-session-edit application))
         (start-virkailija-edit-jobs job-runner
           virkailija-secret
           id
@@ -796,7 +808,8 @@
                        {:new       application-empty-answers-removed
                         :operation audit-log/operation-failed
                         :session   session
-                        :oid       (get-in oppija-session [:data :person-oid])
+                        :oid       (or (get-in application-empty-answers-removed [:virkailija-session-edit :oid])
+                                       (get-in oppija-session [:data :person-oid]))
                         :id        {:applicationOid key}})
         (log/warn "Application" key "edit failed verification" result)))
     result))
@@ -933,11 +946,11 @@
    organization-service
    tarjonta-service
    hakukohderyhma-settings-cache
-   secret
+   secret-or-session
    liiteri-cas-client
    koski-service
    attachment-deadline-service]
-  (let [[actor-role secret oppija-key session-seconds-left] (match [secret]
+  (let [[actor-role secret oppija-key session-seconds-left] (match [secret-or-session]
                                          [{:virkailija s}]
                                          [:virkailija s nil]
 
@@ -946,16 +959,28 @@
 
                                          ; Oppijan sessiopohjainen haku avaimella; omistajuus on tarkistettu ennen kutsua.
                                          [{:oppija k}]
-                                         [:hakija nil k (:session-seconds-left secret)]
+                                         [:hakija nil k (:session-seconds-left secret-or-session)]
+
+                                         ; Virkailijan sessiopohjainen haku avaimella; oikeus on tarkistettu ennen kutsua.
+                                         [{:virkailija-session _}]
+                                         [:virkailija nil nil]
 
                                          :else
                                          [:hakija nil nil])
-        virkailija-oid-with-rewrite-secret (when (= actor-role :virkailija)
+        virkailija-session         (:virkailija-session secret-or-session)
+        virkailija-oid-with-rewrite-secret (when (and (= actor-role :virkailija) (some? secret))
                                              (virkailija-edit/virkailija-oid-with-rewrite-secret secret))
         virkailija-oid-with-update-secret  (when (and (nil? virkailija-oid-with-rewrite-secret)
-                                                      (= actor-role :virkailija))
+                                                      (= actor-role :virkailija)
+                                                      (some? secret))
                                              (virkailija-edit/virkailija-oid-with-update-secret secret))
+        virkailija-rewrite?        (or (some? virkailija-oid-with-rewrite-secret)
+                                       (boolean (:rewrite? virkailija-session)))
         application                (cond
+                                     (some? virkailija-session)
+                                     (cond-> (application-store/get-latest-application-by-key-for-edit (:key virkailija-session))
+                                       (:rewrite? virkailija-session) (dissoc :person-oid))
+
                                      virkailija-oid-with-rewrite-secret
                                      (application-store/get-latest-application-for-virkailija-rewrite-edit secret)
 
@@ -963,7 +988,7 @@
                                      (application-store/get-latest-application-for-virkailija-edit secret)
 
                                      (some? oppija-key)
-                                     (application-store/get-latest-application-by-key-for-oppija oppija-key)
+                                     (application-store/get-latest-application-by-key-for-edit oppija-key)
 
                                      (and (= actor-role :hakija) (some? secret))
                                      (application-store/get-latest-application-by-secret secret))
@@ -972,7 +997,9 @@
                                      (conj :with-henkilo))
         secret-expired?            (when (and (nil? application) (some? secret))
                                      (application-store/application-exists-with-secret? secret))
-        virkailija-oid             (or virkailija-oid-with-rewrite-secret virkailija-oid-with-update-secret)
+        virkailija-oid             (or virkailija-oid-with-rewrite-secret
+                                       virkailija-oid-with-update-secret
+                                       (:oid virkailija-session))
         application-in-processing? (util/application-in-processing? (:application-hakukohde-reviews application))
         inactivated?               (is-inactivated? application)
         kk-payment                 (kk-application-payment/get-kk-payment-state application false)
@@ -1000,7 +1027,7 @@
                                                                       application-in-processing?
                                                                       field-deadlines
                                                                       form-roles
-                                                                      (some? virkailija-oid-with-rewrite-secret)
+                                                                      virkailija-rewrite?
                                                                       has-overdue-payment?
                                                                       attachment-deadline-service
                                                                       (:submitted application))
@@ -1106,13 +1133,19 @@
               :else
               false)))))
 
+(defn application-has-attachment?
+  "Kuuluuko liite hakemuksen viimeisimpään versioon."
+  [application-key attachment-key]
+  (boolean
+    (some #(and (= "attachment" (:fieldType %))
+                (some #{attachment-key} (flatten (:value %))))
+          (:answers (application-store/get-latest-application-by-key-for-edit application-key)))))
+
 (defn can-access-attachment-by-oppija-session?
   "Liitteen saa ladata sessiolla, jos se kuuluu oppijan hakemuksen viimeisimpään versioon."
   [person-service oppija-session application-key attachment-key]
   (and (application-belongs-to-oppija? person-service oppija-session application-key)
-       (some #(and (= "attachment" (:fieldType %))
-                   (some #{attachment-key} (flatten (:value %))))
-             (:answers (application-store/get-latest-application-by-key-for-oppija application-key)))))
+       (application-has-attachment? application-key attachment-key)))
 
 (defn can-access-attachment?
   [secret virkailija-secret attachment-key]

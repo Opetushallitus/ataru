@@ -51,18 +51,18 @@
 
 (defn sent-indicator []
   (let [submit-status     (subscribe [:state-query [:application :submit-status]])
-        virkailija-secret (subscribe [:state-query [:application :virkailija-secret]])
+        virkailija?       (subscribe [:application/virkailija?])
         demo?             (subscribe [:application/demo?])
         answers           (subscribe [:state-query [:application :answers]])
         lang              (subscribe [:application/form-language])]
     (fn []
-      (match [@submit-status @virkailija-secret]
+      (match [@submit-status @virkailija?]
              [:submitting _]
              [:div.application__sent-indicator
               {:role "alert"}
               (translations/get-hakija-translation :application-sending @lang)]
 
-             [:submitted (_ :guard #(nil? %))]
+             [:submitted false]
              (if @demo?
                [:div.application__sent-indicator.animated.fadeIn
                 {:role "text"}
@@ -147,7 +147,7 @@
   (let [submit-status         @(subscribe [:state-query [:application :submit-status]])
         secret                @(subscribe [:state-query [:application :secret]])
         oppija-edit-key       @(subscribe [:state-query [:application :oppija-edit-key]])
-        virkailija-secret     @(subscribe [:state-query [:application :virkailija-secret]])
+        virkailija-secret     (when @(subscribe [:application/virkailija?]) true)
         transmitting?         @(subscribe [:application/attachments-uploading?])
         editing               @(subscribe [:state-query [:application :editing?]])
         edits?                @(subscribe [:application/edits?])
@@ -248,7 +248,7 @@
 
 (defn virkailija-fill-ribbon
   []
-  (when (and (some? @(subscribe [:state-query [:application :virkailija-secret]]))
+  (when (and @(subscribe [:application/virkailija?])
              (not @(subscribe [:state-query [:application :editing?]])))
     [:div.application__virkailija-fill-ribbon
      "Testihakemus / Virkailijatäyttö"]))
