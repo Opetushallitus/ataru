@@ -474,6 +474,7 @@ SELECT
   a.key,
   a.person_oid,
   a.ssn,
+  a.submitted,
   ((SELECT fa.tunnistautuminen FROM applications AS fa WHERE fa.key = a.key ORDER BY fa.id ASC LIMIT 1)->'session'->'data'->>'auth-type') AS auth_type,
   ((SELECT fa.tunnistautuminen FROM applications AS fa WHERE fa.key = a.key ORDER BY fa.id ASC LIMIT 1)->'session'->'data'->>'eidas-id') AS eidas_id
 FROM applications AS a

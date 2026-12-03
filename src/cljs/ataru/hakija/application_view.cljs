@@ -467,7 +467,8 @@
   (let [lang                       (subscribe [:application/form-language])
         expired?                   (subscribe [:state-query [:oppija-session :expired]])
         session-expires-in-minutes (subscribe [:state-query [:oppija-session :session-expires-in-minutes-warning]])
-        submit-status              (subscribe [:state-query [:application :submit-status]])]
+        submit-status              (subscribe [:state-query [:application :submit-status]])
+        editing?                   (subscribe [:state-query [:application :editing?]])]
     (if (and @expired?
              (not (= :submitted @submit-status)))
       [:div.application__ht-session-expired-overlay
@@ -477,7 +478,10 @@
          "error_outline"]
         [:h1.application__ht-session-expired-title
          (translations/get-hakija-translation :ht-session-expired-header @lang)]
-        [:p.application__ht-session-expired-main-text (translations/get-hakija-translation :ht-session-expired-text @lang)]
+        [:p.application__ht-session-expired-main-text (translations/get-hakija-translation (if @editing?
+                                                                                              :ht-session-expired-edit-text
+                                                                                              :ht-session-expired-text)
+                                                                                            @lang)]
         [:button.application__ht-session-expired-button.application__ht-session-expired-button--enabled
          {:on-click #(dispatch [:application/redirect-to-opintopolku-etusivu (name @lang)])}
          (translations/get-hakija-translation :ht-session-expired @lang)]]]
@@ -490,7 +494,10 @@
             {:title "danger"}
             "error_outline"]
            [:h1 (translations/get-hakija-translation :ht-session-expiring-header @lang)]]
-          [:p.application__ht-session-expires-soon-paragraph (translations/get-hakija-translation :ht-session-expiring-text-variable @lang @session-expires-in-minutes)]
+          [:p.application__ht-session-expires-soon-paragraph (translations/get-hakija-translation (if @editing?
+                                                                                                   :ht-session-expiring-edit-text-variable
+                                                                                                   :ht-session-expiring-text-variable)
+                                                                                                 @lang @session-expires-in-minutes)]
           [:button.application__ht-session-expires-soon-refresh-button
            {:on-click #(dispatch [:application/close-session-expires-warning-dialog])}
            (translations/get-hakija-translation :ht-jatka-palvelun-kayttoa @lang)]]]))))

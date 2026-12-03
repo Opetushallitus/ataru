@@ -27,6 +27,7 @@
 (defn- dispatch-form-load
   []
   (let [path              (cljs-util/get-path)
+        oppija-application-key (path-match path #"/hakemus/auth/application/([^/]+)/?")
         hakukohde-oid     (path-match path #"/hakemus/hakukohde/(.+)/?")
         haku-oid          (path-match path #"/hakemus/haku/(.+)/?")
         form-key          (path-match path #"/hakemus/(.+)/?")
@@ -41,6 +42,10 @@
     (when (and (u/not-blank? demo) (= "true" demo))
       (re-frame/dispatch [:application/set-demo-requested demo-lang]))
     (cond
+      ; Hakemuksen avaus oppijan sessiolla; tarkistettava ennen lomakeavainta, joka vastaisi myös tätä polkua.
+      (u/not-blank? oppija-application-key)
+      (re-frame/dispatch [:application/get-application-by-oppija-session oppija-application-key])
+
       (u/not-blank? hakukohde-oid)
       (re-frame/dispatch [:application/get-latest-form-by-hakukohde hakukohde-oid virkailija-secret])
 

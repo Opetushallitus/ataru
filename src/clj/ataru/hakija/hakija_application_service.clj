@@ -30,6 +30,7 @@
     [ataru.virkailija.authentication.virkailija-edit :as virkailija-edit]
     [cheshire.core :as json]
     [ataru.time :as time]
+    [ataru.time.coerce :as coerce]
     [ataru.time.format :as f]
     [clojure.core.async :as async]
     [clojure.core.match :refer [match]]
@@ -832,6 +833,40 @@
         :else
         false))
 
+(defn- edit-deadline
+  "Hakemuksen muokkauksen määräaika millisekunteina: hakuajan loppu, jos haettujen hakukohteiden hakuaika on
+   käynnissä, muuten myöhäisin liitteiden määräaika. Jos sekin on mennyt, palautetaan se, jotta käyttöliittymä
+   tietää, ettei muokkausaikaa ole. Palauttaa nil, jos määräaikaa ei ole, esimerkiksi jatkuvassa haussa, jonka
+   hakuajalla ei ole loppua."
+  [attachment-deadline-service tarjonta-service application form field-deadlines]
+  (let [now           (coerce/to-long (time/now))
+        applied-oids  (set (:hakukohde application))
+        hakuajat      (->> (get-in form [:tarjonta :hakukohteet])
+                           (filter #(contains? applied-oids (:oid %)))
+                           (keep :hakuaika))
+        future-max    (fn [millis] (some->> millis (filter #(and (some? %) (> % now))) seq (apply max)))
+        ongoing       (filter :on hakuajat)
+        hakuaika-end  (future-max (map :end ongoing))]
+    (cond
+      (some (comp nil? :end) ongoing)
+      nil
+
+      (some? hakuaika-end)
+      hakuaika-end
+
+      :else
+      (let [haku      (some->> (:haku application) (tarjonta-service/get-haku tarjonta-service))
+            submitted (:submitted (application-store/get-application-owner-info (:key application)))]
+        (some->> (concat (->> hakuajat
+                              (map #(attachment-deadline/attachment-deadline-for-hakuaika
+                                      attachment-deadline-service submitted haku %))
+                              (map #(some-> % coerce/to-long)))
+                         (->> (vals field-deadlines)
+                              (map #(some-> % :deadline coerce/to-long))))
+                 (filter some?)
+                 seq
+                 (apply max))))))
+
 (defn get-latest-application-by-secret
   [form-by-id-cache
    koodisto-cache
@@ -952,7 +987,11 @@
                 :form        form
                 :kk-payment  kk-payment}
                @koski-tutkinnot
-               (assoc :koski-tutkinnot @koski-tutkinnot)))
+               (assoc :koski-tutkinnot @koski-tutkinnot)
+
+               (some? oppija-key)
+               (assoc :edit-deadline (edit-deadline attachment-deadline-service tarjonta-service
+                                                    application form field-deadlines))))
      secret-expired?
      lang-override
      inactivated?

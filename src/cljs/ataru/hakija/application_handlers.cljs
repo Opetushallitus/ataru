@@ -96,6 +96,35 @@
   [check-schema-interceptor]
   get-application-by-hakija-secret)
 
+(defn- get-application-by-oppija-session
+  [{:keys [db]} [_ application-key]]
+  {:db   db
+   :http {:method        :get
+          :url           (str "/hakemus/api/oppija/application/" application-key)
+          :error-handler [:application/handle-get-application-by-oppija-session-error application-key]
+          :handler       [:application/handle-get-application {:oppija-edit-key application-key}]}})
+
+(reg-event-fx
+  :application/get-application-by-oppija-session
+  [check-schema-interceptor]
+  get-application-by-oppija-session)
+
+; Jos sessio on ehtinyt vanhentua, ohjataan uudelleen kirjautumaan saman hakemuksen osoitteen kautta.
+(reg-event-fx
+  :application/handle-get-application-by-oppija-session-error
+  [check-schema-interceptor]
+  (fn [{:keys [db]} [_ application-key response]]
+    (if (= (:status response) 401)
+      (let [lang (or (get-in db [:form :selected-language])
+                     (keyword (:lang (util/extract-query-params))))]
+        (set! (.. js/window -location -href)
+              (str (config/get-public-config [:applicant :service_url])
+                   "/hakemus/auth/application/" application-key
+                   (when lang (str "?lang=" (name lang)))))
+        {:db db})
+      {:db       db
+       :dispatch [:application/default-handle-error response]})))
+
 (defn- get-application-by-virkailija-secret
   [{:keys [db]} [_ virkailija-secret]]
   {:db   db
@@ -300,7 +329,9 @@
   (when-not (-> db :application :submit-status)
     {:db   (-> db (assoc-in [:application :submit-status] :submitting) (dissoc :error))
      :http {:method        method
-            :url           "/hakemus/api/application"
+            :url           (if (some? (get-in db [:application :oppija-edit-key]))
+                             "/hakemus/api/oppija/application"
+                             "/hakemus/api/application")
             :post-data     (create-application-to-submit (:application db)
                                                          (:form db)
                                                          (get-in db [:form :selected-language])
@@ -688,6 +719,7 @@
     (let [selection-limited (selection-limits db)
           virkailija-secret (get-in db [:application :virkailija-secret])
           hakija-secret (get-in db [:application :secret])
+          oppija-edit-key (get-in db [:application :oppija-edit-key])
           form-allows-hakeminen-tunnistautuneena? (get-in db [:form :properties :allow-hakeminen-tunnistautuneena] false)
           demo? (demo/demo? db)]
       (merge
@@ -697,9 +729,12 @@
                       [:application/validate-hakukohteet]
                       [:application/hide-form-sections-with-text-component-visibility-rules]
                       [:application/fetch-koulutustyypit]
+                      (when (some? oppija-edit-key)
+                        [:application/get-oppija-session-for-edit])
                       (when (and
                               (clojure.string/blank? virkailija-secret)
                               (clojure.string/blank? hakija-secret)
+                              (nil? oppija-edit-key)
                               form-allows-hakeminen-tunnistautuneena?
                               (not demo?)
                               (fc/feature-enabled? :hakeminen-tunnistautuneena))
@@ -711,13 +746,18 @@
 
 (defn- handle-get-application [{:keys [db]}
                                [_
-                                {:keys [secret virkailija-secret]}
+                                {:keys [secret virkailija-secret oppija-edit-key]}
                                 response]]
-  (let [{:keys [application person form koski-tutkinnot]} (:body response)
-        [secret-kwd secret-val]           (if-not (clojure.string/blank? secret)
-                                            [:secret secret]
-                                            [:virkailija-secret virkailija-secret])
-        strongly-authenticated-edit?      (and (= secret-kwd :secret)
+  (let [{:keys [application person form koski-tutkinnot edit-deadline]} (:body response)
+        [secret-kwd secret-val]           (cond (not (clojure.string/blank? secret))
+                                                [:secret secret]
+
+                                                (some? oppija-edit-key)
+                                                [:oppija-edit-key oppija-edit-key]
+
+                                                :else
+                                                [:virkailija-secret virkailija-secret])
+        strongly-authenticated-edit?      (and (contains? #{:secret :oppija-edit-key} secret-kwd)
                                                (some? person) 
                                                (= (:tunnistautuminen application) constants/auth-type-strong))]
     (util/set-query-param "application-key" (:key application))
@@ -731,6 +771,7 @@
                    (assoc-in [:application :hakukohde] (:hakukohde application))
                    (assoc-in [:application :person] person)
                    (assoc-in [:application :cannot-edit-because-in-processing] (:cannot-edit-because-in-processing application))
+                   (assoc-in [:application :edit-deadline] edit-deadline)
                    (assoc-in [:form :selected-language] (or (keyword (:lang application)) :fi))
                    (handle-form (:answers application) (get-in response [:headers "date"]) form)
                    (cond-> strongly-authenticated-edit?
@@ -860,6 +901,100 @@
                       [:application/start-oppija-session-polling])
                     (when (and (:logged-in session-data) tutkinto-fetch-needed)
                       [:application/fetch-tutkinnot (string/join "," requested-koski-levels)])]})))
+
+(def ^:private english-month-abbreviations
+  ["Jan" "Feb" "Mar" "Apr" "May" "Jun" "Jul" "Aug" "Sep" "Oct" "Nov" "Dec"])
+
+(defn- format-local-date-time
+  "Muotoilee ajanhetken Suomen aikavyöhykkeessä samaan muotoon kuin palvelin muotoilee hakuajat ja liitteiden
+   määräajat (hakuaika.clj): 3.12.2026 klo 15:40, 3.12.2026 kl. 15:40 UTC+2 tai Dec. 3, 2026 at 03:40 PM UTC+2."
+  [millis lang]
+  (let [options (fn [with-offset?]
+                  (clj->js (cond-> {:timeZone  "Europe/Helsinki"
+                                    :year      "numeric"
+                                    :month     "numeric"
+                                    :day       "numeric"
+                                    :hour      "2-digit"
+                                    :minute    "2-digit"
+                                    :hourCycle "h23"}
+                             with-offset? (assoc :timeZoneName "shortOffset"))))
+        ; Vanhat selaimet eivät tunne aikavyöhykkeen lyhyttä poikkeamaa, jolloin se jätetään pois.
+        js-parts (try
+                   (.formatToParts (js/Intl.DateTimeFormat. "en-GB" (options true)) (js/Date. millis))
+                   (catch :default _
+                     (.formatToParts (js/Intl.DateTimeFormat. "en-GB" (options false)) (js/Date. millis))))
+        parts  (->> js-parts
+                    (map (fn [part] [(keyword (.-type part)) (.-value part)]))
+                    (into {}))
+        offset (string/replace (:timeZoneName parts "") "GMT" "UTC")
+        hour   (js/parseInt (:hour parts) 10)
+        minute (:minute parts)
+        day    (js/parseInt (:day parts) 10)
+        month  (js/parseInt (:month parts) 10)
+        date   (str day "." month "." (:year parts))]
+    (case lang
+      :sv (str date " kl. " (:hour parts) ":" minute " " offset)
+      :en (let [hour-12 (let [h (mod hour 12)] (if (zero? h) 12 h))]
+            (str (get english-month-abbreviations (dec month)) ". "
+                 day ", " (:year parts)
+                 " at " (if (< hour-12 10) (str "0" hour-12) hour-12) ":" minute
+                 " " (if (< hour 12) "AM" "PM") " " offset))
+      (str date " klo " (:hour parts) ":" minute))))
+
+(defn- edit-time-notification
+  "Kertoo hakijalle, mihin asti hakemusta voi muokata: kirjautuminen on voimassa neljä tuntia, mutta
+   muokkausaika voi päättyä sitä ennen hakuajan tai liitteiden määräajan vuoksi. Ilmoitusta ei näytetä,
+   jos hakemusta ei voi muokata (käsittelyssä tai määräaika mennyt). Aika lasketaan palvelimen kellosta."
+  [db seconds-left]
+  (let [lang             (get-in db [:form :selected-language] :fi)
+        now              (+ (.getTime (js/Date.)) (get-in db [:form :time-delta-from-server] 0))
+        session-end      (+ now (* 1000 seconds-left))
+        edit-deadline    (get-in db [:application :edit-deadline])
+        deadline-first?  (and (some? edit-deadline) (< edit-deadline session-end))
+        available-until  (if deadline-first? edit-deadline session-end)]
+    (when-not (or (get-in db [:application :cannot-edit-because-in-processing])
+                  (and (some? edit-deadline) (<= edit-deadline now)))
+     {:header      (translations/get-hakija-translation :ht-edit-time-header lang)
+     :main-text   (translations/get-hakija-translation (if deadline-first?
+                                                         :ht-edit-time-deadline-text
+                                                         :ht-edit-time-session-text)
+                                                       lang
+                                                       (format-local-date-time available-until lang))
+     :button-text (translations/get-hakija-translation :ht-edit-time-button lang)
+     :on-click    #(dispatch [:application/set-active-notification-modal nil])})))
+
+(reg-event-fx
+  :application/get-oppija-session-for-edit
+  [check-schema-interceptor]
+  (fn [{:keys [db]} _]
+    {:db   db
+     :http {:method        :get
+            :url           "/hakemus/auth/session"
+            :handler       [:application/handle-oppija-session-fetch-for-edit]
+            :error-handler [:application/handle-ht-error]}}))
+
+; Sessiopohjaisessa muokkauksessa sessiota seurataan vanhenemisvaroituksia varten. Hakemuksen vastauksia ei
+; esitäytetä sessiosta, vaan palvelin päivittää lukitut tiedot tallennettaessa. Kenttien näkyvyys lasketaan
+; uudelleen, koska osa kentistä näytetään vain tunnistautuneille.
+(reg-event-fx
+  :application/handle-oppija-session-fetch-for-edit
+  [check-schema-interceptor]
+  (fn [{:keys [db]} [_ response]]
+    (let [session-data (:body response)
+          logged-in?   (:logged-in session-data)
+          db           (-> db
+                           (assoc :oppija-session (assoc session-data
+                                                         :session-fetched true
+                                                         :tutkinto-fetch-handled true
+                                                         :expired (not logged-in?)))
+                           (assoc-in [:oppija-session :last-refresh] (.getTime (js/Date.)))
+                           (set-field-visibilities))]
+      {:db         (if-let [notification (when logged-in?
+                                           (edit-time-notification db (:seconds-left session-data)))]
+                     (assoc-in db [:application :notification-modal] notification)
+                     db)
+       :dispatch-n [(when logged-in? [:application/start-oppija-session-polling])
+                    (when logged-in? [:application/show-session-expiry-warning-dialog-if-needed (:seconds-left session-data)])]})))
 
 (reg-event-fx
   :application/fetch-has-applied-for-oppija-session
