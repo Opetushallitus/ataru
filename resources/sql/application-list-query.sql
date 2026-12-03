@@ -172,7 +172,7 @@ SELECT a.id,
                                             'hakukohde', hakukohde))
         FROM application_hakukohde_attachment_reviews
         WHERE application_key = a.key) AS "application-attachment-reviews",
-       (a.tunnistautuminen->'session'->'data'->'auth-type') as tunnistautuminen
+       ((SELECT fa.tunnistautuminen FROM applications AS fa WHERE fa.key = a.key ORDER BY fa.id ASC LIMIT 1)->'session'->'data'->'auth-type') as tunnistautuminen
 FROM applications AS a
 LEFT JOIN applications AS la
   ON la.key = a.key AND
