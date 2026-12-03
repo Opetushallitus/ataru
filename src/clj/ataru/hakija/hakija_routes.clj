@@ -3,6 +3,7 @@
             [ataru.middleware.cache-control :as cache-control]
             [clj-ring-db-session.session.session-client :as session-client]
             [ataru.applications.application-store :as application-store]
+            [ataru.forms.form-store :as form-store]
             [ataru.hakija.hakija-form-service :as form-service]
             [ataru.hakija.hakija-application-service :as hakija-application-service]
             [ataru.files.file-store :as file-store]
@@ -43,6 +44,8 @@
             [ataru.cas-oppija.cas-oppija-session-store :as oss]
             [ataru.cas-oppija.cas-oppija-utils :as cas-oppija-utils]
             [ataru.feature-config :as fc]
+            [ataru.virkailija.authentication.virkailija-session-handoff :as handoff]
+            [ring.util.codec :as codec]
             [ataru.koski.koski-service :as koski]
             [ataru.koski.koski-json-parser :refer [parse-koski-tutkinnot]])
   (:import [java.util UUID]))
@@ -109,6 +112,64 @@
 
 (declare fake-strong-oppija-session-data)
 (declare render-application)
+
+; Jokainen siirto saa oman sidontaevästeensä, jotta samanaikaiset siirrot eivät kumoa toisiaan.
+(def ^:private virkailija-binding-cookie-prefix "virkailija-binding-")
+(def ^:private virkailija-session-cookie "virkailija-session")
+
+(declare user-agent)
+
+(defn- read-virkailija-session
+  "Virkailijan istunto hakemuspalvelun istuntoevästeen perusteella, jos se on yhä voimassa, pyyntö tulee
+   samasta selaimesta ja istunto on siirretty johonkin sallituista käyttötarkoituksista juuri tälle kohteelle.
+   Lipun :virkailija-session-edit kytkeminen pois päättää myös jo siirretyt istunnot."
+  [request allowed-purposes target]
+  (when (fc/feature-enabled? :virkailija-session-edit)
+    (handoff/virkailija-session-for-hakija-session
+      (get-in request [:cookies virkailija-session-cookie :value])
+      (user-agent request)
+      allowed-purposes
+      target)))
+
+(defn- virkailija-session-cookie-path
+  "Istuntoevästeen polku: eväste lähetetään vain siirron kohteen rajapintoihin, joten virkailija voi pitää
+   useita hakemuksia auki rinnakkain eri välilehdissä, ja kukin istunto kelpaa vain omaan kohteeseensa."
+  [purpose target]
+  (str "/hakemus/api/virkailija/"
+       (case purpose
+         ("modify" "rewrite") "application/"
+         "create-haku"        "haku/"
+         "create-form"        "form/")
+       (codec/url-encode target)))
+
+(defn- matching-binding-cookie
+  "Selaimen sidontaeväste, jonka tiiviste vastaa siirtotunnistetta."
+  [request binding-hash]
+  (->> (:cookies request)
+       (filter (fn [[cookie-name {:keys [value]}]]
+                 (and (str/starts-with? cookie-name virkailija-binding-cookie-prefix)
+                      (not (str/blank? value))
+                      (= binding-hash (handoff/binding-hash value)))))
+       ffirst))
+
+(defn- virkailija-session-edit
+  "Hakemukselle välitettävä virkailijan tieto: oid, uudelleenkirjoitus ja muokkausoikeuden organisaatiot.
+   Istuntoa itseään ei välitetä, koska tieto päätyy auditlokiin."
+  [virkailija-session rewrite?]
+  {:oid           (get-in virkailija-session [:identity :oid])
+   :rewrite?      (boolean rewrite?)
+   :organizations (handoff/edit-organizations-json virkailija-session)})
+
+(defn- virkailija-handoff-target-url
+  "Sivu, jolle virkailija ohjataan, kun istunto on siirretty hakemuspalveluun."
+  [purpose target lang]
+  (let [lang-param (when (contains? #{"fi" "sv" "en"} lang) (str "lang=" lang))]
+    (str "/hakemus/virkailija/"
+         (case purpose
+           "modify"      (str "application/" (codec/url-encode target) (when lang-param (str "?" lang-param)))
+           "rewrite"     (str "application/" (codec/url-encode target) "?rewrite=true" (when lang-param (str "&" lang-param)))
+           "create-haku" (str "haku/" (codec/url-encode target) (when lang-param (str "?" lang-param)))
+           "create-form" (str "form/" (codec/url-encode target) (when lang-param (str "?" lang-param)))))))
 
 (defn- user-agent [request]
   (get-in request [:headers "user-agent"]))
@@ -253,9 +314,97 @@
             :postal-code {:value nil :locked false}
             :home-town {:value "853" :locked true}}})
 
+(defn- virkailija-handoff-failed
+  "Virhesivu, kun siirtotunnisteen lunastus epäonnistuu. Jos tunniste löytyi, epäonnistuminen kirjataan
+   auditlokiin tunnisteen virkailijan nimissä (tunnistetta itseään ei kirjata)."
+  [audit-logger handoff reason]
+  (log/warn "Virkailijan istunnon siirto hakemuspalveluun epäonnistui:" reason)
+  (when (some? handoff)
+    (audit-log/log audit-logger
+                   {:new       {:purpose (:purpose handoff) :target (:target handoff) :reason reason}
+                    :operation audit-log/operation-failed
+                    :session   nil
+                    :oid       (:virkailija_oid handoff)
+                    :id        {:virkailija-handoff (:target handoff)}}))
+  (-> (response/forbidden "<h1>Virkailijan tunnistautuminen epäonnistui. Avaa hakemus uudelleen virkailijan näkymästä.</h1>")
+      (response/content-type "text/html; charset=utf-8")))
+
 (defn hakija-auth-routes [{:keys [audit-logger]}]
   (api/context "/auth" []
     :tags ["hakija-auth-api"]
+    ; Virkailijan istunnon siirto hakemuspalveluun selainsidonnalla (ks. virkailija-session-handoff).
+    ; 1. vaihe: sidontaeväste selaimeen ja ohjaus virkailijan sovellukseen evästeen tiivisteen kanssa.
+    (api/undocumented
+      (api/GET "/virkailija/start" []
+        :query-params [purpose :- s/Str
+                       target :- s/Str
+                       {lang :- s/Str nil}]
+        (if (and (fc/feature-enabled? :virkailija-session-edit)
+                 (contains? handoff/purposes purpose))
+          (let [binding-value (handoff/new-binding-value)
+                cookie-name   (str virkailija-binding-cookie-prefix (subs (handoff/binding-hash binding-value) 0 12))]
+            (-> (response/found
+                  (str (-> config :public-config :virkailija :service_url)
+                       "virkailija-handoff?"
+                       (codec/form-encode (cond-> {:purpose      purpose
+                                                   :target       target
+                                                   :binding-hash (handoff/binding-hash binding-value)}
+                                            (some? lang) (assoc :lang lang)))))
+                (assoc-in [:cookies cookie-name]
+                          {:value     binding-value
+                           :path      "/hakemus/auth/virkailija"
+                           :http-only true
+                           :secure    true
+                           :same-site :lax
+                           :max-age   300})))
+          (response/not-found)))
+      ; 3. vaihe: tunnisteen lunastus vain samassa selaimessa, jossa sidontaeväste on.
+      (api/GET "/virkailija" [:as request]
+        :query-params [token :- s/Str
+                       {lang :- s/Str nil}]
+        (let [handoff            (when (fc/feature-enabled? :virkailija-session-edit)
+                                   (handoff/consume-handoff-token! token))
+              binding-cookie     (some->> handoff :binding_hash (matching-binding-cookie request))
+              virkailija-session (some-> handoff :session_key handoff/read-virkailija-session)]
+          (cond
+            (nil? handoff)
+            (virkailija-handoff-failed audit-logger nil "tunniste puuttuu, on käytetty tai vanhentunut")
+
+            (nil? binding-cookie)
+            (virkailija-handoff-failed audit-logger handoff "sidontaeväste puuttuu tai ei vastaa tunnistetta")
+
+            (nil? virkailija-session)
+            (virkailija-handoff-failed audit-logger handoff "virkailijan istunto ei ole voimassa")
+
+            (not= (:virkailija_oid handoff) (get-in virkailija-session [:identity :oid]))
+            (virkailija-handoff-failed audit-logger handoff "tunnisteen virkailija ei vastaa istuntoa")
+
+            (or (str/blank? (user-agent request))
+                (not= (:user-agent virkailija-session) (user-agent request)))
+            (virkailija-handoff-failed audit-logger handoff "selain ei vastaa virkailijan istuntoa")
+
+            :else
+            (let [hakija-session-key (handoff/create-hakija-session! virkailija-session
+                                                                     (user-agent request)
+                                                                     (:purpose handoff)
+                                                                     (:target handoff))]
+              (audit-log/log audit-logger
+                             {:new       {:purpose (:purpose handoff) :target (:target handoff)}
+                              :operation audit-log/operation-login
+                              :session   (:session request)
+                              :oid       (:virkailija_oid handoff)
+                              :id        {:virkailija-handoff (:target handoff)}})
+              (-> (response/found (virkailija-handoff-target-url (:purpose handoff) (:target handoff) lang))
+                  (assoc :cookies {virkailija-session-cookie {:value     hakija-session-key
+                                                              :path      (virkailija-session-cookie-path
+                                                                           (:purpose handoff) (:target handoff))
+                                                              :http-only true
+                                                              :secure    true
+                                                              :same-site :strict
+                                                              :max-age   (* 3600 handoff/max-session-age-hours)}
+                                   binding-cookie            {:value   ""
+                                                              :path    "/hakemus/auth/virkailija"
+                                                              :max-age 0}})))))))
     ; Hakemuksen avaus oppijan sessiolla (esim. Oma Opintopolusta). Jos sessiota ei ole, ohjataan
     ; CAS-oppija-kirjautumiseen, joka kertakirjautumisen ansiosta ei yleensä vaadi uutta tunnistautumista.
     (api/undocumented
@@ -345,6 +494,54 @@
         (log/error e "Virhe haettaessa oppijan sessiota.")
         (response/internal-server-error))))))
 
+(defn- virkailija-session-unauthorized []
+  (response/unauthorized {:code :virkailija-session-not-found}))
+
+(defn- edit-purposes
+  "Siirron käyttötarkoitukset, joilla hakemusta saa käsitellä: uudelleenkirjoitus vain siihen siirretyllä
+   istunnolla."
+  [rewrite?]
+  (if rewrite? ["rewrite"] ["modify"]))
+
+(defn- submit-application-with-virkailija-session
+  "Testihakemuksen lähetys virkailijan istunnolla."
+  [{:keys [form-by-id-cache koodisto-cache tarjonta-service job-runner organization-service ohjausparametrit-service
+           hakukohderyhma-settings-cache liiteri-cas-client maksut-service koski-service attachment-deadline-service]}
+   audit-logger request application virkailija-session]
+  (match (hakija-application-service/handle-application-submit
+           form-by-id-cache
+           koodisto-cache
+           tarjonta-service
+           job-runner
+           organization-service
+           ohjausparametrit-service
+           hakukohderyhma-settings-cache
+           audit-logger
+           (-> application
+               (dissoc :key :secret :virkailija-secret)
+               (assoc :virkailija-session-edit (virkailija-session-edit virkailija-session false)))
+           (:session request)
+           liiteri-cas-client
+           maksut-service
+           false
+           nil
+           koski-service
+           attachment-deadline-service)
+         {:passed? false :failures failures :code code}
+         (response/bad-request {:failures failures :code code})
+
+         {:passed? true :id application-id :payment payment}
+         (response/ok {:id application-id :payment payment})
+
+         {:passed? true :id application-id}
+         (response/ok {:id application-id})))
+
+(defn- virkailija-edit-authorized?
+  [{:keys [organization-service tarjonta-service suoritus-service]} virkailija-session application-key rewrite?]
+  (handoff/authorized? organization-service tarjonta-service suoritus-service virkailija-session
+                       (if rewrite? "rewrite" "modify")
+                       application-key))
+
 (defn api-routes [{:keys [tarjonta-service
                           person-service
                           job-runner
@@ -361,7 +558,8 @@
                           audit-logger
                           liiteri-cas-client
                           hakukohderyhma-settings-cache
-                          attachment-deadline-service]}]
+                          attachment-deadline-service]
+                   :as deps}]
   (api/context "/api" []
     :tags ["application-api"]
     (api/GET ["/haku/:haku-oid" :haku-oid #"[0-9\.]+"] []
@@ -539,6 +737,120 @@
 
                        {:passed? true :id application-id}
                        (response/ok {:id application-id}))))))
+    (api/GET "/virkailija/application/:application-key" [:as request]
+      :summary "Get application for the virkailija session"
+      :path-params [application-key :- s/Str]
+      :query-params [{rewrite :- s/Bool false}]
+      :return ataru-schema/ApplicationWithPersonFormPaymentAndTutkinnot
+      (let [virkailija-session (read-virkailija-session request (edit-purposes rewrite) application-key)]
+        (cond (nil? virkailija-session)
+              (virkailija-session-unauthorized)
+
+              (not (virkailija-edit-authorized? deps virkailija-session application-key rewrite))
+              (response/forbidden {:code :virkailija-session-not-authorized})
+
+              :else
+              (get-application form-by-id-cache
+                               koodisto-cache
+                               ohjausparametrit-service
+                               application-service
+                               organization-service
+                               tarjonta-service
+                               hakukohderyhma-settings-cache
+                               audit-logger
+                               (:session request)
+                               {:virkailija-session {:key      application-key
+                                                     :oid      (get-in virkailija-session [:identity :oid])
+                                                     :rewrite? rewrite}}
+                               liiteri-cas-client
+                               koski-service
+                               attachment-deadline-service))))
+    (api/PUT "/virkailija/application/:application-key" [:as request]
+      :summary "Edit application with the virkailija session"
+      :path-params [application-key :- s/Str]
+      :query-params [{rewrite :- s/Bool false}]
+      :body [application ataru-schema/Application]
+      (let [virkailija-session (read-virkailija-session request (edit-purposes rewrite) application-key)]
+        (cond (nil? virkailija-session)
+              (virkailija-session-unauthorized)
+
+              (not (virkailija-edit-authorized? deps virkailija-session application-key rewrite))
+              (response/forbidden {:code :virkailija-session-not-authorized})
+
+              (nil? (application-store/get-latest-application-by-key application-key))
+              (response/not-found {:code :application-not-found})
+
+              :else
+              (match (hakija-application-service/handle-application-edit
+                       form-by-id-cache
+                       koodisto-cache
+                       tarjonta-service
+                       job-runner
+                       organization-service
+                       ohjausparametrit-service
+                       hakukohderyhma-settings-cache
+                       audit-logger
+                       (-> application
+                           (dissoc :secret :virkailija-secret)
+                           (assoc :key application-key
+                                  :virkailija-session-edit (virkailija-session-edit virkailija-session rewrite)))
+                       (:session request)
+                       liiteri-cas-client
+                       maksut-service
+                       attachment-deadline-service
+                       nil)
+                     {:passed? false :failures failures :code code}
+                     (response/bad-request {:failures failures :code code})
+
+                     {:passed? true :id application-id}
+                     (response/ok {:id application-id})))))
+    (api/POST "/virkailija/haku/:haku-oid/application" [:as request]
+      :summary "Submit a test application to a haku with the virkailija session"
+      :path-params [haku-oid :- s/Str]
+      :body [application ataru-schema/Application]
+      (let [virkailija-session (read-virkailija-session request ["create-haku"] haku-oid)]
+        (cond (nil? virkailija-session)
+              (virkailija-session-unauthorized)
+
+              (not= haku-oid (:haku application))
+              (response/forbidden {:code :virkailija-session-not-authorized})
+
+              :else
+              (submit-application-with-virkailija-session deps audit-logger request application virkailija-session))))
+    (api/POST "/virkailija/form/:form-key/application" [:as request]
+      :summary "Submit a test application to a form with the virkailija session"
+      :path-params [form-key :- s/Str]
+      :body [application ataru-schema/Application]
+      (let [virkailija-session (read-virkailija-session request ["create-form"] form-key)]
+        (cond (nil? virkailija-session)
+              (virkailija-session-unauthorized)
+
+              (or (some? (:haku application))
+                  (not= form-key (:key (form-store/fetch-by-id (:form application)))))
+              (response/forbidden {:code :virkailija-session-not-authorized})
+
+              :else
+              (submit-application-with-virkailija-session deps audit-logger request application virkailija-session))))
+    (api/GET "/virkailija/application/:application-key/files/:key" [:as request]
+      :summary "Download a file with the virkailija session"
+      :path-params [application-key :- s/Str
+                    key :- s/Str]
+      :query-params [{rewrite :- s/Bool false}]
+      (let [virkailija-session (read-virkailija-session request (edit-purposes rewrite) application-key)]
+        (cond (nil? virkailija-session)
+              (virkailija-session-unauthorized)
+
+              (not (and (fc/feature-enabled? :attachment-download-allowed)
+                        (virkailija-edit-authorized? deps virkailija-session application-key rewrite)
+                        (hakija-application-service/application-has-attachment? application-key key)))
+              (response/unauthorized {})
+
+              :else
+              (if-let [file (file-store/get-file liiteri-cas-client key)]
+                (-> (:body file)
+                    response/ok
+                    (response/header "Content-Disposition" (:content-disposition file)))
+                (response/not-found {})))))
     (api/GET "/application" {session :session}
       :summary "Get submitted application by secret"
       :query-params [{secret :- s/Str nil}
@@ -751,6 +1063,16 @@
                                           (response/not-found {})))
                                       (route/resources "/")
                                       (api/undocumented
+                                        ; Virkailijan sessiopohjaiset sivut; oikeus tarkistetaan rajapinnoissa.
+                                        (api/GET "/virkailija/application/:key" []
+                                          :query-params [{lang :- s/Str nil}]
+                                          (render-application lang))
+                                        (api/GET "/virkailija/haku/:oid" []
+                                          :query-params [{lang :- s/Str nil}]
+                                          (render-application lang))
+                                        (api/GET "/virkailija/form/:key" []
+                                          :query-params [{lang :- s/Str nil}]
+                                          (render-application lang))
                                         (api/GET "/haku/:oid" []
                                           :query-params [{lang :- s/Str nil}]
                                           (render-application lang))
