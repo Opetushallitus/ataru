@@ -568,7 +568,9 @@
    :form        (s/conditional #(contains? % :tarjonta) FormWithContentAndTarjontaMetadata
                                :else FormWithContent)
    :kk-payment  KkPaymentState
-   (s/optional-key :koski-tutkinnot) [tutkinnot-schema/AtaruKoskiTutkinto]})
+   (s/optional-key :koski-tutkinnot) [tutkinnot-schema/AtaruKoskiTutkinto]
+   (s/optional-key :edit-time) (s/maybe {:deadline-first? s/Bool
+                                         :until           {:fi s/Str :sv s/Str :en s/Str}})})
 
 (s/defschema OmatsivutApplication
   {:oid s/Str
