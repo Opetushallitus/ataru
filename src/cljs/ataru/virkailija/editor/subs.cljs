@@ -390,6 +390,11 @@
       (true? (get-in db [:editor :hakuaika-alkanut form-key])))))
 
 (re-frame/reg-sub
+  :editor/hakuaika-alkanut-fetch-failed?
+  (fn [db _]
+    (= :error (get-in db [:editor :hakuaika-alkanut (get-in db [:editor :selected-form-key])]))))
+
+(re-frame/reg-sub
   :editor/allow-hakeminen-tunnistautuneena-locked-by-hakuaika?
   (fn [db _]
     ;; Lukittu myös, kunnes hakuajan tila on haettu. Tallennuksen tarkistus on backendissä.

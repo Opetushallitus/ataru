@@ -378,6 +378,7 @@
         current-value           @(subscribe [:editor/allow-hakeminen-tunnistautuneena?])
         locked-by-hakuaika?     @(subscribe [:editor/allow-hakeminen-tunnistautuneena-locked-by-hakuaika?])
         hakuaika-alkanut?       @(subscribe [:editor/hakuaika-alkanut?])
+        fetch-failed?           @(subscribe [:editor/hakuaika-alkanut-fetch-failed?])
         disabled?               (or @(subscribe [:editor/form-locked?])
                                     locked-by-hakuaika?)]
     [:div
@@ -395,7 +396,11 @@
      (when hakuaika-alkanut?
        [:div.editor-form__checkbox-help-text
         {:data-test-id "allow-hakeminen-tunnistautuneena-hakuaika-alkanut"}
-        @(subscribe [:editor/virkailija-translation :hakeminen-tunnistautuneena-hakuaika-alkanut])])]))
+        @(subscribe [:editor/virkailija-translation :hakeminen-tunnistautuneena-hakuaika-alkanut])])
+     (when fetch-failed?
+       [:div.editor-form__checkbox-help-text
+        {:data-test-id "allow-hakeminen-tunnistautuneena-hakuaika-virhe"}
+        @(subscribe [:editor/virkailija-translation :hakeminen-tunnistautuneena-hakuaika-virhe])])]))
 (defn- allow-only-yhteishaku-component
   []
   (let [id                      "toggle-allow-only-yhteishaku"

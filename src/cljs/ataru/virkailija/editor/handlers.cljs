@@ -732,18 +732,35 @@
      :dispatch-n [(when (some? form-key)
                     [:editor/refresh-hakuaika-alkanut form-key])]}))
 
+(defn- toggle-allow-hakeminen-tunnistautuneena [db]
+  (let [path (db/current-form-properties-path db [:allow-hakeminen-tunnistautuneena])]
+    (assoc-in db path (not (get-in db path)))))
+
+;; Kun asetusta muutetaan (toggle? true), arvo vaihdetaan vasta tuoreen hakuajan tilan perusteella,
+;; jotta editorin auki ollessa alkanut hakuaika ei johda tallennukseen, jonka palvelin hylkää.
 (reg-event-db
   :editor/handle-refresh-hakuaika-alkanut
-  (fn [db [_ response args]]
-    (assoc-in db [:editor :hakuaika-alkanut (:form-key args)] (boolean (:hakuaika-alkanut response)))))
+  (fn [db [_ response {:keys [form-key toggle?]}]]
+    (let [hakuaika-alkanut (boolean (:hakuaika-alkanut response))]
+      (cond-> (assoc-in db [:editor :hakuaika-alkanut form-key] hakuaika-alkanut)
+        (and toggle?
+             (not hakuaika-alkanut)
+             (= form-key (get-in db [:editor :selected-form-key])))
+        (toggle-allow-hakeminen-tunnistautuneena)))))
+
+(reg-event-db
+  :editor/handle-refresh-hakuaika-alkanut-error
+  (fn [db [_ form-key]]
+    (assoc-in db [:editor :hakuaika-alkanut form-key] :error)))
 
 (reg-event-fx
   :editor/refresh-hakuaika-alkanut
-  (fn [_ [_ form-key]]
+  (fn [_ [_ form-key toggle?]]
     {:http {:method              :get
             :path                (str "/lomake-editori/api/forms/" form-key "/hakuaika-alkanut")
             :handler-or-dispatch :editor/handle-refresh-hakuaika-alkanut
-            :handler-args        {:form-key form-key}}}))
+            :handler-args        {:form-key form-key :toggle? toggle?}
+            :override-args       {:error-handler #(dispatch [:editor/handle-refresh-hakuaika-alkanut-error form-key])}}}))
 
 (reg-event-fx
   :editor/select-form
@@ -1632,12 +1649,12 @@
         (remove-validator updated-db [nil "invalid-values" parent-path])
         updated-db))))
 
-(reg-event-db
+(reg-event-fx
   :editor/toggle-allow-hakeminen-tunnistautuneena
-  (fn [db [_]]
-    (let [path (db/current-form-properties-path db [:allow-hakeminen-tunnistautuneena])
-          value (not (get-in db path))]
-      (assoc-in db path value))))
+  (fn [{db :db} [_]]
+    (if (get-in db [:editor :user-info :superuser?])
+      {:db (toggle-allow-hakeminen-tunnistautuneena db)}
+      {:dispatch [:editor/refresh-hakuaika-alkanut (get-in db [:editor :selected-form-key]) true]})))
 
 (reg-event-db
   :editor/toggle-allow-only-yhteishaut
