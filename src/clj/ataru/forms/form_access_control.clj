@@ -129,32 +129,49 @@
 
 (defn- check-allow-hakeminen-tunnistautuneena-change
   "Estää tunnistautuneena hakeutumisen asetuksen muuttamisen, kun lomaketta käyttävän
-  haun hakuaika on alkanut. Rekisterinpitäjä voi muuttaa asetusta aina. Lomakkeelle
-  ilman hakuja asetusta voi aina muuttaa."
-  [form session tarjonta-service]
-  (when-not (-> session :identity :superuser)
-    ;; Tallennus kohdistuu :id:n lomakkeeseen, joten aiempi versio haetaan ensisijaisesti
-    ;; sillä eikä pyynnön :key-arvolla.
-    (when-let [previous-version (cond (some? (:id form))  (form-store/fetch-latest-version (:id form))
-                                      (some? (:key form)) (form-store/fetch-by-key (:key form)))]
-      (when (and (not= (allow-hakeminen-tunnistautuneena? previous-version)
-                       (allow-hakeminen-tunnistautuneena? form))
-                 (hakuaika-alkanut? tarjonta-service (:key previous-version)))
-        (throw (user-feedback-exception
-                "Tunnistautuneena hakeutumisen asetusta ei voi muuttaa hakuajan alettua."))))))
+  haun hakuaika on alkanut. Rekisterinpitäjä voi muuttaa asetusta aina. Uudelle lomakkeelle
+  ja lomakkeelle ilman hakuja asetusta voi aina muuttaa."
+  [previous-version form session tarjonta-service]
+  (when (and (some? previous-version)
+             (not (-> session :identity :superuser))
+             (not= (allow-hakeminen-tunnistautuneena? previous-version)
+                   (allow-hakeminen-tunnistautuneena? form))
+             (hakuaika-alkanut? tarjonta-service (:key previous-version)))
+    (throw (user-feedback-exception
+            "Tunnistautuneena hakeutumisen asetusta ei voi muuttaa hakuajan alettua."))))
+
+(defn- form-to-be-saved
+  "Lomakkeen viimeisin versio, johon tallennus kohdistuu, tai nil uudelle lomakkeelle.
+  Tallennus kohdistuu :id:n lomakkeeseen, joten olematon :id hylätään. Ilman :id:tä
+  tallennetaan vain uusi lomake, joten olemassa olevaa avainta ei hyväksytä."
+  [form]
+  (cond
+    (some? (:id form))
+    (or (form-store/fetch-latest-version (:id form))
+        (throw (user-feedback-exception (str "Lomaketta " (:id form) " ei löytynyt"))))
+
+    (and (some? (:key form))
+         (some? (form-store/latest-id-by-key (:key form))))
+    (throw (user-feedback-exception (str "Lomake " (:key form) " on jo olemassa")))
+
+    :else
+    nil))
 
 (defn post-form [form session tarjonta-service organization-service audit-logger]
   (let [organization-oids (map :oid (get-organizations-with-edit-rights session))
         first-org-oid     (first organization-oids)
-        form-with-org     (assoc form :organization-oid (or (:organization-oid form) first-org-oid))]
+        form-with-org     (assoc form :organization-oid (or (:organization-oid form) first-org-oid))
+        previous-version  (form-to-be-saved form)]
     (check-form-field-id-duplicates form)
     (check-edit-authorization
-     form-with-org
+     ;; Oikeus tarkistetaan lomakkeelle, johon tallennus kohdistuu, eikä pyynnön :key-arvolle.
+     (cond-> form-with-org
+       (some? previous-version) (assoc :key (:key previous-version)))
      session
      tarjonta-service
      organization-service
      (fn []
-       (check-allow-hakeminen-tunnistautuneena-change form session tarjonta-service)
+       (check-allow-hakeminen-tunnistautuneena-change previous-version form session tarjonta-service)
        (form-store/create-form-or-increment-version!
         (assoc
          form-with-org
@@ -225,6 +242,18 @@
     (if (payment-utils/has-payment-module? form)
       (update-payment-module-to-form form session audit-logger)
       (add-payment-module-to-form form session audit-logger))))
+
+(defn hakuaika-alkanut-for-editor?
+  "Lomakkeen muokkaajalle: onko lomaketta käyttävän haun hakuaika alkanut."
+  [form-key session tarjonta-service organization-service]
+  (let [form (or (form-store/fetch-by-key form-key)
+                 (throw (user-feedback-exception (str "Lomaketta " form-key " ei löytynyt"))))]
+    (check-edit-authorization
+      form
+      session
+      tarjonta-service
+      organization-service
+      (fn [] (hakuaika-alkanut? tarjonta-service form-key)))))
 
 (defn edit-form-with-operations
   [id operations session tarjonta-service organization-service audit-logger]

@@ -254,11 +254,16 @@
    :properties       {:allow-hakeminen-tunnistautuneena false}})
 
 (defn- post-form-with-tunnistautuminen
+  "Tallentaa olemassa olevan lomakkeen uuden version id:llä kuten editori, tai uuden lomakkeen
+  ilman id:tä, kun aiempaa versiota ei ole."
   [session tarjonta-service previous-version allow?]
-  (with-redefs [form-store/fetch-by-key                     (fn [_] previous-version)
+  (with-redefs [form-store/fetch-latest-version             (fn [_] (some-> previous-version (assoc :id 1)))
+                form-store/latest-id-by-key                 (fn [_] nil)
+                form-store/get-organization-oid-by-id       (fn [_] (:organization-oid tunnistautuminen-test-form))
                 form-store/create-form-or-increment-version! (fn [form _ _] form)]
     (try
-      (fac/post-form (assoc-in tunnistautuminen-test-form [:properties :allow-hakeminen-tunnistautuneena] allow?)
+      (fac/post-form (cond-> (assoc-in tunnistautuminen-test-form [:properties :allow-hakeminen-tunnistautuneena] allow?)
+                       (some? previous-version) (assoc :id 1))
                      session tarjonta-service (os/->FakeOrganizationService) nil)
       (catch Throwable e
         (.getMessage e)))))
@@ -363,3 +368,66 @@
               (-> tunnistautuminen-test-form
                   (assoc :key "unknown-form-key" :id 1)
                   (assoc-in [:properties :allow-hakeminen-tunnistautuneena] true))))))
+
+(describe "post-form target form"
+  (tags :unit)
+
+  (it "rejects a form id that does not exist"
+    (with-redefs [form-store/fetch-latest-version             (fn [_] nil)
+                  form-store/create-form-or-increment-version! (fn [form _ _] form)]
+      (should= "Lomaketta 999999999 ei löytynyt"
+               (try
+                 (fac/post-form (assoc tunnistautuminen-test-form :id 999999999)
+                                session (tarjonta-service-with [] []) (os/->FakeOrganizationService) nil)
+                 (catch Throwable e
+                   (.getMessage e))))))
+
+  (it "rejects saving a form without id to an existing form key"
+    (with-redefs [form-store/latest-id-by-key                 (fn [_] 5)
+                  form-store/create-form-or-increment-version! (fn [form _ _] form)]
+      (should= "Lomake tunnistautuminen-test-form on jo olemassa"
+               (try
+                 (fac/post-form tunnistautuminen-test-form
+                                session (tarjonta-service-with [] []) (os/->FakeOrganizationService) nil)
+                 (catch Throwable e
+                   (.getMessage e))))))
+
+  (it "checks edit rights against the form being saved instead of the key in the request"
+    (let [tarjonta-service (reify tarjonta-protocol/TarjontaService
+                             ;; Käyttäjällä on hakuun perustuva oikeus vain pyynnön avaimen lomakkeeseen.
+                             (hakus-by-form-key [_ form-key]
+                               (when (= "form-with-rights" form-key)
+                                 [{:hakuajat [] :hakukohteet ["hakukohde-1"]}]))
+                             (get-hakukohteet [_ oids]
+                               (filter #(contains? (set oids) (:oid %))
+                                       [{:oid "hakukohde-1" :tarjoaja-oids ["1.2.246.562.10.1234334543"]}])))]
+      (with-redefs [form-store/fetch-latest-version             (fn [_] {:id               1
+                                                                         :key              "form-without-rights"
+                                                                         :organization-oid "no-access-to-this-org"})
+                    form-store/get-organization-oid-by-id       (fn [_] "no-access-to-this-org")
+                    form-store/create-form-or-increment-version! (fn [form _ _] form)]
+        (should= "Käyttäjällä ei oikeutta muokata lomaketta form-without-rights"
+                 (try
+                   (fac/post-form (assoc tunnistautuminen-test-form :id 1 :key "form-with-rights")
+                                  session tarjonta-service (os/->FakeOrganizationService) nil)
+                   (catch Throwable e
+                     (.getMessage e))))))))
+
+(describe "hakuaika-alkanut-for-editor?"
+  (tags :unit)
+
+  (it "requires edit rights to the form"
+    (with-redefs [form-store/fetch-by-key                (fn [_] {:id 1 :key "form-without-rights" :organization-oid "no-access-to-this-org"})
+                  form-store/get-organization-oid-by-id  (fn [_] "no-access-to-this-org")]
+      (should= "Käyttäjällä ei oikeutta muokata lomaketta form-without-rights"
+               (try
+                 (fac/hakuaika-alkanut-for-editor? "form-without-rights" session
+                                                   (tarjonta-service-with [haku-started] []) (os/->FakeOrganizationService))
+                 (catch Throwable e
+                   (.getMessage e))))))
+
+  (it "tells whether hakuaika has started to a user with edit rights"
+    (with-redefs [form-store/fetch-by-key               (fn [_] (assoc tunnistautuminen-test-form :id 1))
+                  form-store/get-organization-oid-by-id (fn [_] (:organization-oid tunnistautuminen-test-form))]
+      (should= true (fac/hakuaika-alkanut-for-editor? "tunnistautuminen-test-form" session
+                                                      (tarjonta-service-with [haku-started] []) (os/->FakeOrganizationService))))))
