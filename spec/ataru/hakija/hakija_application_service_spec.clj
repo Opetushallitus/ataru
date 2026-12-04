@@ -6,6 +6,10 @@
             [ataru.kk-application-payment.kk-application-payment-status-updater-job :as kk-application-payment-status-updater-job]
             [ataru.tutkintojen-tunnustaminen.tutkintojen-tunnustaminen-store :as tutkintojen-tunnustaminen-store]
             [ataru.virkailija.authentication.virkailija-edit :as virkailija-edit]
+            [ataru.applications.application-store :as application-store]
+            [ataru.attachment-deadline.attachment-deadline-protocol :as attachment-deadline]
+            [ataru.tarjonta-service.tarjonta-protocol :as tarjonta-service]
+            [ataru.time.coerce :as coerce]
             [speclj.core :refer [describe it should-be should-not-be should-contain should=
                                   with-stubs stub should-have-invoked should-not-have-invoked]]))
 
@@ -13,6 +17,8 @@
 (def start-hakija-edit-jobs #'hakija-application-service/start-hakija-edit-jobs)
 (def start-virkailija-edit-jobs #'hakija-application-service/start-virkailija-edit-jobs)
 (def remove-orphan-attachments-when-stored #'hakija-application-service/remove-orphan-attachments-when-stored)
+(def edit-deadline #'hakija-application-service/edit-deadline)
+(def oppija-session-field-values #'hakija-application-service/oppija-session-field-values)
 (def form-with-followup {:content [{:id      "id"
                                     :options [{:value 0 :followups [{:id          "followup-id"
                                                                      :cannot-view true
@@ -333,3 +339,75 @@
                                        store-result))]
       (should= ["orphan-key"] deleted)
       (should= store-result result))))
+
+
+(def ^:private day-millis (* 24 3600 1000))
+
+(defn- deadline-services [attachment-deadline-millis]
+  [(reify attachment-deadline/AttachmentDeadlineServiceProtocol
+     (get-field-deadlines [_ _])
+     (get-field-deadlines-authorized [_ _ _ _ _ _])
+     (attachment-deadline-for-hakuaika [_ _ _ _]
+       (some-> attachment-deadline-millis coerce/from-long))
+     (per-application-attachment-deadline [_ _ _]))
+   (reify tarjonta-service/TarjontaService
+     (get-haku [_ oid] {:oid oid}))])
+
+(defn- form-with-hakuaika [hakuaika]
+  {:tarjonta {:hakukohteet [{:oid "hakukohde-1" :hakuaika hakuaika}
+                            {:oid "hakukohde-2" :hakuaika {:on true :end (+ (System/currentTimeMillis) (* 30 day-millis))}}]}})
+
+(describe "edit-deadline"
+  (it "is the end of the ongoing hakuaika of the applied hakukohteet"
+    (let [end                    (+ (System/currentTimeMillis) (* 2 day-millis))
+          [deadlines tarjonta]   (deadline-services (+ (System/currentTimeMillis) (* 10 day-millis)))]
+      (should= end (edit-deadline deadlines tarjonta
+                                  {:key "key" :haku "haku" :hakukohde ["hakukohde-1"]}
+                                  (form-with-hakuaika {:on true :end end})
+                                  {}))))
+
+  (it "is the latest attachment deadline in the future when hakuaika has ended"
+    (with-redefs [application-store/get-application-owner-info (constantly {:submitted nil})]
+      (let [attachment-deadline  (+ (System/currentTimeMillis) (* 3 day-millis))
+            field-deadline       (+ (System/currentTimeMillis) (* 5 day-millis))
+            [deadlines tarjonta] (deadline-services attachment-deadline)]
+        (should= attachment-deadline
+                 (edit-deadline deadlines tarjonta
+                                {:key "key" :haku "haku" :hakukohde ["hakukohde-1"]}
+                                (form-with-hakuaika {:on false :end (- (System/currentTimeMillis) day-millis)})
+                                {}))
+        (should= field-deadline
+                 (edit-deadline deadlines tarjonta
+                                {:key "key" :haku "haku" :hakukohde ["hakukohde-1"]}
+                                (form-with-hakuaika {:on false :end (- (System/currentTimeMillis) day-millis)})
+                                {"liite" {:deadline (coerce/from-long field-deadline)}})))))
+
+  (it "is nil when the ongoing hakuaika has no end"
+    (let [[deadlines tarjonta] (deadline-services (+ (System/currentTimeMillis) day-millis))]
+      (should= nil (edit-deadline deadlines tarjonta
+                                  {:key "key" :haku "haku" :hakukohde ["hakukohde-1"]}
+                                  (form-with-hakuaika {:on true :end nil})
+                                  {}))))
+
+  (it "is the latest passed deadline when all deadlines have passed"
+    (with-redefs [application-store/get-application-owner-info (constantly {:submitted nil})]
+      (let [passed-deadline      (- (System/currentTimeMillis) day-millis)
+            [deadlines tarjonta] (deadline-services passed-deadline)]
+        (should= passed-deadline (edit-deadline deadlines tarjonta
+                                    {:key "key" :haku "haku" :hakukohde ["hakukohde-1"]}
+                                    (form-with-hakuaika {:on false :end (- (System/currentTimeMillis) day-millis)})
+                                    {}))))))
+
+(describe "oppija-session-field-values"
+  (let [session {:logged-in true
+                 :data      {:auth-type "strong"
+                             :fields    {:first-name {:value "Aku" :locked true}
+                                         :email      {:value "aku@example.com" :locked false}
+                                         :home-town  {:value "" :locked true}}}}]
+    (it "returns the locked, non-blank session fields when the application was submitted with the same authentication"
+      (should= {"first-name" "Aku"}
+               (oppija-session-field-values {:tunnistautuminen "strong"} session)))
+
+    (it "returns nothing when the application was not submitted with the same authentication"
+      (should= nil (oppija-session-field-values {:tunnistautuminen nil} session))
+      (should= nil (oppija-session-field-values {:tunnistautuminen "eidas"} session)))))

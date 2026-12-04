@@ -133,6 +133,7 @@
 (defn send-button-or-placeholder []
   (let [submit-status         @(subscribe [:state-query [:application :submit-status]])
         secret                @(subscribe [:state-query [:application :secret]])
+        oppija-edit-key       @(subscribe [:state-query [:application :oppija-edit-key]])
         virkailija-secret     @(subscribe [:state-query [:application :virkailija-secret]])
         transmitting?         @(subscribe [:application/attachments-uploading?])
         editing               @(subscribe [:state-query [:application :editing?]])
@@ -164,7 +165,7 @@
                            (dispatch [:application/edit])
                            (dispatch [:application/submit]))
               :data-test-id "send-application-button"}
-             (edit-text editing demo? secret virkailija-secret lang)])))
+             (edit-text editing demo? (or secret oppija-edit-key) virkailija-secret lang)])))
 
 (defn- preview-toggle
   []

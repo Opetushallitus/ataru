@@ -905,7 +905,7 @@
 
 (defn get-application-owner-info
   "Hakemuksen omistajuuden tarkistukseen tarvittavat tiedot: viimeisimmän version henkilö-oid ja
-   hetu sekä ensimmäisen version tunnistautumistapa ja eIDAS-tunniste."
+   hetu sekä ensimmäisen version tunnistautumistapa ja eIDAS-tunniste. Lisäksi hakemuksen lähetysaika."
   [application-key]
   (some->> (exec-db :db queries/yesql-get-application-owner-info-by-key {:application_key application-key})
            first
