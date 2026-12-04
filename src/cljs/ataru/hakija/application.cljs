@@ -298,8 +298,15 @@
         (some? duplikoitu-kysymys-hakukohde-oid) (assoc :duplikoitu-kysymys-hakukohde-oid duplikoitu-kysymys-hakukohde-oid)
         (some? duplikoitu-followup-hakukohde-oid) (assoc :duplikoitu-followup-hakukohde-oid duplikoitu-followup-hakukohde-oid)))))
 
+(defn virkailija-mode?
+  "Täyttääkö tai muokkaako virkailija hakemusta, joko salaisuudella tai virkailijan istunnolla."
+  [application]
+  (or (contains? application :virkailija-secret)
+      (contains? application :virkailija-session)))
+
 (defn create-application-to-submit [application form lang strict-warnings-on-unchanged-edits? session-data]
-  (let [{secret :secret virkailija-secret :virkailija-secret oppija-edit-key :oppija-edit-key} application]
+  (let [{secret :secret virkailija-secret :virkailija-secret oppija-edit-key :oppija-edit-key} application
+        virkailija-application-key (get-in application [:virkailija-session :application-key])]
     (cond-> {:form      (:id form)
              :strict-warnings-on-unchanged-edits? (if (nil? strict-warnings-on-unchanged-edits?)
                                                     true
@@ -319,6 +326,8 @@
             (some? secret) (assoc :secret secret)
 
             (some? oppija-edit-key) (assoc :key oppija-edit-key)
+
+            (some? virkailija-application-key) (assoc :key virkailija-application-key)
 
             (some? virkailija-secret) (assoc :virkailija-secret virkailija-secret))))
 
