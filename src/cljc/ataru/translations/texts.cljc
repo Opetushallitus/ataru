@@ -140,6 +140,18 @@
    :check-answers                               {:fi ["Tarkista " " tietoa"]
                                                  :sv ["Kontrollera " " uppgifter"]
                                                  :en ["Check " " answers"]}
+   :attachment-preview-open                     {:fi "Avaa"
+                                                 :sv "Öppna"
+                                                 :en "Open"}
+   :attachment-preview-download                 {:fi "Lataa"
+                                                 :sv "Ladda ner"
+                                                 :en "Download"}
+   :attachment-preview-not-previewable          {:fi "Tätä tiedostoa ei voi avata selaimessa. Voit ladata sen laitteellesi."
+                                                 :sv "Den här filen kan inte öppnas i webbläsaren. Du kan ladda ner den till din enhet."
+                                                 :en "This file cannot be opened in the browser. You can download it to your device."}
+   :attachment-preview-download-notice          {:fi "Jos lataat tiedoston yhteiskäyttöiselle tietokoneelle, muista poistaa se käytön jälkeen."
+                                                 :sv "Om du laddar ner filen till en gemensam dator, kom ihåg att radera den efter användningen."
+                                                 :en "If you download the file to a shared computer, remember to delete it afterwards."}
    :clear                                       {:fi "Tyhjennä"
                                                  :sv "Töm"
                                                  :en "Clear"}
