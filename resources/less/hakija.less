@@ -1024,6 +1024,58 @@ textarea.application__form-text-area__size-large {
   word-break: break-all;
 }
 
+.application__form-attachment-preview-button {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-family: inherit;
+  color: @button-blue;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+  &:focus-visible {
+    .accessible-focus-ring();
+  }
+}
+
+.application__attachment-preview-dialog {
+  max-width: min(32rem, calc(100vw - 2rem));
+  padding: 1.5rem 2rem;
+  border: 2px solid @primary-green-700;
+  border-radius: 3px;
+  box-shadow: 0 6px 6px rgba(0, 0, 0, 0.6);
+  font-size: 16px;
+  &::backdrop {
+    background-color: rgba(0, 0, 0, 0.4);
+  }
+
+  .application__attachment-preview-dialog-title {
+    margin-top: 0;
+    font-size: 20px;
+    word-break: break-all;
+  }
+
+  .application__attachment-preview-dialog-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 1rem;
+  }
+
+  .application__attachment-preview-dialog-button {
+    .secondary-button;
+    padding: 0.4rem 1.2rem;
+    font-size: 16px;
+    text-decoration: none;
+    &--primary {
+      .primary-button;
+      padding: 0.4rem 1.2rem;
+      font-size: 16px;
+      text-decoration: none;
+    }
+  }
+}
+
 .application__form-attachment-error {
   font-size: 14px;
   color: @sg-color-red;

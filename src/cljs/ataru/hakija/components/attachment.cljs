@@ -4,6 +4,7 @@
              :as application-field]
             [ataru.hakija.components.question-hakukohde-names-component :as hakukohde-names-component]
             [ataru.hakija.components.generic-label-component :as generic-label-component]
+            [ataru.application-common.components.link-component :as link-component]
             [ataru.util :as util]
             [ataru.translations.translation-util :as tu]
             [reagent.core :as r]
@@ -52,21 +53,75 @@
       (when-let [deadline @(subscribe [:application/attachment-deadline field-descriptor])]
         (deadline-info deadline))]]))
 
+(defn- attachment-preview
+  "Liitteen nimi painikkeena, joka avaa modaalin. Modaalista hakija voi avata selaimen
+   näyttämän liitteen (PDF tai kuva) uuteen välilehteen ja ladata minkä tahansa
+   liitteen laitteelleen. Liite luetaan selaimen muistista, ei palvelimelta."
+  [_ _]
+  (let [dialog   (atom nil)
+        title-id (str (gensym "attachment-preview-title-"))
+        text-id  (str (gensym "attachment-preview-text-"))]
+    (fn [file lang]
+      (let [object-url (:object-url file)]
+        [:<>
+         [:button.application__form-attachment-filename.application__form-attachment-preview-button
+          {:type          "button"
+           :aria-haspopup "dialog"
+           :on-click      #(some-> @dialog .showModal)}
+          (:filename file)]
+         [:dialog.application__attachment-preview-dialog
+          {:ref              #(reset! dialog %)
+           :aria-labelledby  title-id
+           :aria-describedby text-id}
+          [:h2.application__attachment-preview-dialog-title
+           {:id title-id}
+           (:filename file)]
+          [:div {:id text-id}
+           (when-not (:previewable? file)
+             [:p (tu/get-hakija-translation :attachment-preview-not-previewable lang)])
+           [:p (tu/get-hakija-translation :attachment-preview-download-notice lang)]]
+          [:div.application__attachment-preview-dialog-buttons
+           (when (:previewable? file)
+             [:a.application__attachment-preview-dialog-button.application__attachment-preview-dialog-button--primary
+              {:href   object-url
+               :target "_blank"
+               :rel    "noopener noreferrer"}
+              (tu/get-hakija-translation :attachment-preview-open lang)
+              [link-component/new-tab-hint lang]])
+           [:a.application__attachment-preview-dialog-button
+            {:href     object-url
+             :download (:filename file)}
+            (tu/get-hakija-translation :attachment-preview-download lang)]
+           [:button.application__attachment-preview-dialog-button
+            {:type     "button"
+             :on-click #(some-> @dialog .close)}
+            (tu/get-hakija-translation :close lang)]]]]))))
+
 (defn- attachment-filename
   [id question-group-idx attachment-idx show-size?]
   (let [file @(subscribe [:application/answer
                           id
                           question-group-idx
                           attachment-idx])
-        link @(subscribe [:application/attachment-download-link (:value file)])]
+        link @(subscribe [:application/attachment-download-link (:value file)])
+        lang @(subscribe [:application/form-language])]
     [:div
-     (if (and (:final file)
-              (fc/feature-enabled? :attachment-download-allowed))
-       [:a.application__form-attachment-filename
-        {:href link}
-        (:filename file)]
-       [:span.application__form-attachment-filename
-        (:filename file)])
+     (cond (and (:final file)
+                (fc/feature-enabled? :attachment-download-allowed))
+           [:a.application__form-attachment-filename
+            {:href link}
+            (:filename file)]
+
+           ; Hakija voi esikatsella liitteen ennen hakemuksen lähettämistä. Muokkaustilassa
+           ; vain kyseisellä muokkauskerralla lisätyillä liitteillä on selaimen muistissa
+           ; oleva kopio, joten aiemmin tallennettuja liitteitä ei voi esikatsella.
+           (and (= :ready (:status file))
+                (some? (:object-url file)))
+           [attachment-preview file lang]
+
+           :else
+           [:span.application__form-attachment-filename
+            (:filename file)])
      (when (and (some? (:size file)) show-size?)
        [:span (str " (" (util/size-bytes->str (:size file)) ")")])]))
 

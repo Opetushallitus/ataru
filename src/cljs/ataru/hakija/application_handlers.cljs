@@ -17,6 +17,7 @@
             [ataru.hakija.rules :as rules]
             [ataru.hakija.resumable-upload :as resumable-upload]
             [ataru.hakija.attachment-path :as attachment-path]
+            [ataru.hakija.attachment-preview]
             [ataru.hakija.try-selection :refer [try-selection]]
             [ataru.translations.translation-util :as translations]
             [cljs.core.match :refer-macros [match]]
@@ -318,14 +319,37 @@
     (send-application-demo)
     (send-application-with-api db method)))
 
-(reg-event-db
+(defn- attachment-values-without-object-urls
+  [values]
+  (mapv (fn [value]
+          (cond (vector? value) (attachment-values-without-object-urls value)
+                (map? value)    (dissoc value :object-url :previewable?)
+                :else           value))
+        values))
+
+(defn- remove-attachment-object-urls
+  "Poistaa liitteiden selainosoitteet hakemukselta."
+  [db]
+  (update-in db [:application :answers]
+             (fn [answers]
+               (into {}
+                     (map (fn [[id answer]]
+                            [id (cond-> answer
+                                  (vector? (:values answer))
+                                  (update :values attachment-values-without-object-urls))]))
+                     answers))))
+
+(reg-event-fx
   :application/handle-submit-response
   [check-schema-interceptor]
-  (fn [db [_ response]]
+  (fn [{:keys [db]} [_ response]]
     (let [payment (-> response :body :payment)]
-      (-> db
-        (assoc-in [:application :submit-status] :submitted)
-        (cond-> payment (assoc-in [:application :submit-details] payment))))))
+      ; Lähetyksen jälkeen liitteitä ei voi enää esikatsella.
+      {:db                                 (-> db
+                                               remove-attachment-object-urls
+                                               (assoc-in [:application :submit-status] :submitted)
+                                               (cond-> payment (assoc-in [:application :submit-details] payment)))
+       :revoke-all-attachment-object-urls true})))
 
 (defn response->error-message [db response]
   (assoc db :error {:code    (keyword (get-in response [:body :code] "internal-server-error"))
@@ -1411,15 +1435,18 @@
   (let [id (keyword (:id field-descriptor))
         db (update-in db [:attachments-uploading id] dissoc upload-id)]
     (if-let [path (attachment-path/path-by-upload-id db id upload-id)]
-      (let [new-db (-> db
-                       (update-in (pop path) autil/remove-nth (peek path))
-                       (set-repeatable-field-value id)
-                       (set-validator-processing id))]
-        {:db                 new-db
-         :validate-debounced (attachment-validation db
-                                                    new-db
-                                                    field-descriptor
-                                                    (attachment-path/question-group-idx-of-path path))})
+      (let [new-db     (-> db
+                           (update-in (pop path) autil/remove-nth (peek path))
+                           (set-repeatable-field-value id)
+                           (set-validator-processing id))
+            object-url (get-in db (conj path :object-url))]
+        (cond-> {:db                 new-db
+                 :validate-debounced (attachment-validation db
+                                                            new-db
+                                                            field-descriptor
+                                                            (attachment-path/question-group-idx-of-path path))}
+                (some? object-url)
+                (assoc :revoke-object-urls [object-url])))
       {:db db})))
 
 (reg-event-fx
@@ -1474,7 +1501,8 @@
                                          :speed         0
                                          :status        :uploading
                                          :valid         false
-                                         :upload-id     upload-id}))
+                                         :upload-id     upload-id
+                                         :local-id      upload-id}))
                                     new-files
                                     upload-ids)]
       {:db         (-> (if (some? question-group-idx)
@@ -1487,6 +1515,14 @@
                          (update-in db [:application :answers id :values] into new-attachments))
                        (set-repeatable-field-value id)
                        (set-repeatable-application-field-top-level-valid id true))
+       ; Hakija voi esikatsella liitteen selaimen muistista ennen hakemuksen lähettämistä
+       :create-attachment-object-urls (keep (fn [[file upload-id]]
+                                              (when (< 0 (.-size file) (inc max-attachment-size-bytes))
+                                                {:file       file
+                                                 :on-created [:application/set-attachment-object-url
+                                                              field-descriptor
+                                                              upload-id]}))
+                                            (map vector new-files upload-ids))
        :dispatch-n (keep (fn [[file upload-id]]
                            (when (< 0 (.-size file) (inc max-attachment-size-bytes))
                              [:application/add-single-attachment-resumable
@@ -1513,15 +1549,17 @@
   (fn [{db :db} [_ field-descriptor upload-id response]]
     (let [id (keyword (:id field-descriptor))]
       (if-let [path (attachment-path/path-by-upload-id db id upload-id)]
-        (let [new-db (-> db
-                         (update-in [:attachments-uploading id] dissoc upload-id)
-                         (assoc-in path {:value    (:key response)
-                                         :filename (:filename response)
-                                         :size     (:size response)
-                                         :status   :ready
-                                         :valid    true})
-                         (set-repeatable-field-value id)
-                         (set-validator-processing id))]
+        (let [preview (select-keys (get-in db path) [:local-id :object-url :previewable?])
+              new-db  (-> db
+                          (update-in [:attachments-uploading id] dissoc upload-id)
+                          (assoc-in path (merge {:value    (:key response)
+                                                 :filename (:filename response)
+                                                 :size     (:size response)
+                                                 :status   :ready
+                                                 :valid    true}
+                                                preview))
+                          (set-repeatable-field-value id)
+                          (set-validator-processing id))]
           {:db                 new-db
            :validate-debounced (attachment-validation db
                                                       new-db
@@ -1583,24 +1621,44 @@
   (fn [{:keys [db]} [_ field-descriptor upload-id]]
     (drop-attachment-upload db field-descriptor upload-id)))
 
+(reg-event-fx
+  :application/set-attachment-object-url
+  [check-schema-interceptor]
+  (fn [{:keys [db]} [_ field-descriptor local-id object-url previewable?]]
+    (let [path (attachment-path/path-by-local-id db (keyword (:id field-descriptor)) local-id)]
+      ; Liite on voitu poistaa tai hakemus lähettää ennen kuin selainosoite ehdittiin luoda.
+      (if (and (some? path)
+               (not= :submitted (get-in db [:application :submit-status])))
+        {:db (update-in db path assoc :object-url object-url :previewable? previewable?)}
+        {:revoke-object-urls [object-url]}))))
+
 (defn- delete-attachment
   [db field-descriptor question-group-idx attachment-idx attachment-key]
-  (let [id     (keyword (:id field-descriptor))
-        new-db (-> (if (some? question-group-idx)
-                     (update-in db [:application :answers id :values] (util/vector-of-length (inc question-group-idx)))
-                     db)
-                   (update-in (cond-> [:application :answers id :values]
-                                (some? question-group-idx)
-                                (conj question-group-idx))
-                              (fn [values]
-                                (if (some? attachment-idx)
-                                  (autil/remove-nth values attachment-idx)
-                                  (vec (remove #(= attachment-key (:value %)) values)))))
-                   (set-repeatable-field-value id)
-                   (set-validator-processing id))]
+  (let [id          (keyword (:id field-descriptor))
+        values      (get-in db (cond-> [:application :answers id :values]
+                                 (some? question-group-idx)
+                                 (conj question-group-idx)))
+        object-urls (->> (if (some? attachment-idx)
+                           [(get values attachment-idx)]
+                           (filter #(= attachment-key (:value %)) values))
+                         (keep :object-url))
+        new-db      (-> (if (some? question-group-idx)
+                          (update-in db [:application :answers id :values] (util/vector-of-length (inc question-group-idx)))
+                          db)
+                        (update-in (cond-> [:application :answers id :values]
+                                     (some? question-group-idx)
+                                     (conj question-group-idx))
+                                   (fn [values]
+                                     (if (some? attachment-idx)
+                                       (autil/remove-nth values attachment-idx)
+                                       (vec (remove #(= attachment-key (:value %)) values)))))
+                        (set-repeatable-field-value id)
+                        (set-validator-processing id))]
 
-    {:db                 new-db
-     :validate-debounced (attachment-validation db new-db field-descriptor question-group-idx)}))
+    (cond-> {:db                 new-db
+             :validate-debounced (attachment-validation db new-db field-descriptor question-group-idx)}
+            (seq object-urls)
+            (assoc :revoke-object-urls object-urls))))
 
 (reg-event-fx
   :application/handle-attachment-delete
@@ -1803,6 +1861,18 @@
                                              [:http-abort request]))
                                          uploads)))))
 
+(defn- question-group-row-object-urls
+  "Poistettavan kysymysryhmän rivin liitteiden selainosoitteet, jotka vapautetaan rivin mukana."
+  [db descendants idx]
+  (for [child      descendants
+        :when      (= "attachment" (:fieldType child))
+        :let       [row (get-in db [:application :answers (keyword (:id child)) :values idx])]
+        :when      (vector? row)
+        attachment row
+        :let       [object-url (:object-url attachment)]
+        :when      (some? object-url)]
+    object-url))
+
 (reg-event-fx
   :application/remove-question-group-row
   [check-schema-interceptor]
@@ -1811,6 +1881,7 @@
           descendants          (->> (:children field-descriptor)
                                     autil/flatten-form-fields
                                     (filter autil/answerable?))
+          object-urls          (question-group-row-object-urls db descendants idx)
           count-decremented    (-> db
                                    (update-in [:application :ui id :count] dec)
                                    (update-in [:application :ui id] dissoc :mouse-over-remove-button))
@@ -1823,16 +1894,18 @@
                                                (set-repeatable-application-field-top-level-valid id true))))
                                        count-decremented
                                        descendants)]
-      (stop-uploads-in-question-group-row
-       {:db         (field-visibility/set-field-visibility
-                     descendants-modified
-                     field-descriptor)
-        :dispatch-n  (conj (mapv (fn [descendant]
-                            [:application/run-rules (:rules descendant)])
-                          descendants) [:application/handle-section-visibility-conditions])}
-       db
-       descendants
-       idx))))
+      (cond-> (stop-uploads-in-question-group-row
+               {:db         (field-visibility/set-field-visibility
+                             descendants-modified
+                             field-descriptor)
+                :dispatch-n  (conj (mapv (fn [descendant]
+                                    [:application/run-rules (:rules descendant)])
+                                  descendants) [:application/handle-section-visibility-conditions])}
+               db
+               descendants
+               idx)
+              (seq object-urls)
+              (assoc :revoke-object-urls object-urls)))))
 
 (reg-event-db
   :application/remove-question-group-mouse-over

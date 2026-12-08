@@ -32,3 +32,11 @@
 (deftest question-group-idx-of-path
   (is (= 2 (attachment-path/question-group-idx-of-path [:application :answers :liite :values 2 1])))
   (is (nil? (attachment-path/question-group-idx-of-path [:application :answers :liite :values 1]))))
+
+(deftest finds-attachment-by-local-id-after-upload-is-done
+  (let [db (db-with-values [[{:value "valmis" :local-id "a"}] [{:upload-id "b" :local-id "b"}]])]
+    (is (= [:application :answers :liite :values 0 0]
+           (attachment-path/path-by-local-id db :liite "a")))
+    (is (= [:application :answers :liite :values 1 0]
+           (attachment-path/path-by-local-id db :liite "b")))
+    (is (nil? (attachment-path/path-by-local-id db :liite nil)))))
