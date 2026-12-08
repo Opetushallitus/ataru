@@ -8,6 +8,7 @@
             [ataru.virkailija.routes :as routes]
             [ataru.virkailija.temporal :as temporal]
             [ataru.schema.maksut-schema :refer [astu-order-id-prefixes]]
+            [ataru.schema.form-properties-schema :refer [lomaketyypit]]
             [re-frame.core :refer [subscribe dispatch]]
             [reagent.core :as r]
             [ataru.virkailija.date-time-picker :as date-time-picker]))
@@ -503,6 +504,26 @@
       {:for id}
       @(subscribe [:editor/virkailija-translation :close-form])]]))
 
+(defn- lomaketyyppi-component
+  []
+  (let [superuser? @(subscribe [:editor/superuser?])
+                   disabled?   (or @(subscribe [:editor/form-locked?])
+                                   (not superuser?))]
+  [:div.editor-form__text-field-wrapper
+   [:label.editor-form__component-item-header.bold
+    @(subscribe [:editor/virkailija-translation :lomaketyyppi-input])]
+   [:select.editor-form__select
+    {:data-test-id "lomaketyyppi-input"
+     :value        @(subscribe [:editor/lomaketyyppi])
+     :disabled     disabled?
+     :on-change    #(dispatch [:editor/change-lomaketyyppi (.-value (.-target %))])}
+    (doall
+      (for [lomaketyyppi lomaketyypit]
+        ^{:key lomaketyyppi}
+        [:option {:value lomaketyyppi}
+         @(subscribe [:editor/virkailija-translation
+                      (keyword (str "lomaketyyppi-" lomaketyyppi))])]))]]))
+
 (defn- properties []
   (let [form-key              @(subscribe [:editor/selected-form-key])
         form-used-in-hakus    @(subscribe [:editor/form-used-in-hakus form-key])
@@ -513,6 +534,7 @@
        [:span.editor-form__component-main-header @(subscribe [:editor/virkailija-translation :properties])]]]
      [:div.editor-form__component-content-wrapper
       [:div.editor-form__module-fields
+       [lomaketyyppi-component]
        [allow-only-yhteishaku-component]
        [allow-hakeminen-tunnistautuneena-component]
        (when-not kk-payments-required? [lomakkeeseen-liittyy-maksutoiminto-component])
