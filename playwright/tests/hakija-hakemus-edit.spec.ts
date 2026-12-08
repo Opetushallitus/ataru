@@ -201,16 +201,33 @@ const mockAttachmentUpload = async (page: Page): Promise<void> => {
 
 const attachmentContent = '%PDF-1.4\n%%EOF\n'
 
-const addAttachment = async (page: Page, filename: string): Promise<void> => {
+const addAttachment = async (
+  page: Page,
+  filename: string,
+  content: string = attachmentContent
+): Promise<void> => {
   await page.locator('#pw-f-18-attachment-upload-button').setInputFiles({
     name: filename,
     mimeType: 'application/pdf',
-    buffer: Buffer.from(attachmentContent),
+    buffer: Buffer.from(content),
   })
   await expect(
     page.locator('.application__form-attachment-check-mark')
   ).toBeVisible()
 }
+
+const openAttachmentPreview = async (page: Page, filename: string) => {
+  await page.getByRole('button', { name: filename, exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: filename })
+  await expect(dialog).toBeVisible()
+  return dialog
+}
+
+const fetchBlob = (page: Page, url: string) =>
+  page.evaluate(async (blobUrl) => {
+    const blob = await (await fetch(blobUrl)).blob()
+    return { type: blob.type, text: await blob.text() }
+  }, url)
 
 const getFormFields = (page: Page) =>
   page.locator('.application__form-content-area .application__form-field')
@@ -390,52 +407,100 @@ test.describe('Hakijan hakemuksen muokkaus', () => {
     )
   })
 
-  test('liitteen voi avata uuteen välilehteen ennen hakemuksen lähettämistä', async () => {
+  test('liitteen voi esikatsella ja ladata ennen hakemuksen lähettämistä', async () => {
     const formKey = requireValue(lomakkeenAvain, 'Missing form key')
     await mockAttachmentUpload(page)
     await page.goto(getHakijanNakymanOsoite(formKey))
 
     await addAttachment(page, 'liite.pdf')
+    const dialog = await openAttachmentPreview(page, 'liite.pdf')
 
-    const link = page.getByRole('link', {
-      name: 'liite.pdf (avautuu uuteen välilehteen)',
+    const openLink = dialog.getByRole('link', {
+      name: 'Avaa (avautuu uuteen välilehteen)',
     })
-    await expect(link).toHaveAttribute('href', /^blob:/)
-    await expect(link).toHaveAttribute('target', '_blank')
-    await expect(link).toHaveAttribute('rel', 'noopener noreferrer')
-
+    await expect(openLink).toHaveAttribute('href', /^blob:/)
+    await expect(openLink).toHaveAttribute('target', '_blank')
+    await expect(openLink).toHaveAttribute('rel', 'noopener noreferrer')
     const href = requireValue(
-      await link.getAttribute('href'),
+      await openLink.getAttribute('href'),
       'Missing attachment link'
     )
-    const content = await page.evaluate(
-      async (url) => (await fetch(url)).text(),
-      href
-    )
-    expect(content).toBe(attachmentContent)
+
+    const downloadLink = dialog.getByRole('link', { name: 'Lataa' })
+    await expect(downloadLink).toHaveAttribute('href', href)
+    await expect(downloadLink).toHaveAttribute('download', 'liite.pdf')
+    await expect(dialog).toContainText('muista poistaa se käytön jälkeen')
+
+    // Tyyppi tunnistetaan tiedoston sisällöstä
+    expect(await fetchBlob(page, href)).toEqual({
+      type: 'application/pdf',
+      text: attachmentContent,
+    })
+
+    await dialog.getByRole('button', { name: 'Sulje' }).click()
+    await expect(dialog).toBeHidden()
 
     await page.getByRole('button', { name: 'Poista', exact: true }).click()
     await page.getByRole('button', { name: 'Vahvista poisto' }).click()
     await expect(page.getByText('liite.pdf')).toHaveCount(0)
     // Poistetun liitteen osoite vapautetaan selaimen muistista
-    await expect(
-      page.evaluate(async (url) => (await fetch(url)).text(), href)
-    ).rejects.toThrow()
+    await expect(fetchBlob(page, href)).rejects.toThrow()
   })
 
-  test('hakemuksen muokkauksessa lisättyä liitettä ei voi avata', async () => {
+  test('liitettä, jota selain ei osaa näyttää, voi vain ladata', async () => {
+    const formKey = requireValue(lomakkeenAvain, 'Missing form key')
+    await mockAttachmentUpload(page)
+    await page.goto(getHakijanNakymanOsoite(formKey))
+
+    // Tiedostopääte ei ratkaise tyyppiä, vaan tiedoston sisältö
+    const content = '<html><body>liite</body></html>'
+    await addAttachment(page, 'liite.pdf', content)
+    const dialog = await openAttachmentPreview(page, 'liite.pdf')
+
+    await expect(dialog).toContainText('Tätä tiedostoa ei voi avata selaimessa')
+    await expect(dialog.getByRole('link', { name: /Avaa/ })).toHaveCount(0)
+    const downloadLink = dialog.getByRole('link', { name: 'Lataa' })
+    await expect(downloadLink).toHaveAttribute('download', 'liite.pdf')
+    const href = requireValue(
+      await downloadLink.getAttribute('href'),
+      'Missing attachment link'
+    )
+    expect(await fetchBlob(page, href)).toEqual({
+      type: 'application/octet-stream',
+      text: content,
+    })
+  })
+
+  test('hakemuksen muokkauksessa lisätyn liitteen voi esikatsella lähettämiseen asti', async () => {
     const secret = requireModifySecret(modifySecret)
     await mockAttachmentUpload(page)
     await page.goto(`/hakemus?modify=${secret}`)
 
     await addAttachment(page, 'liite.pdf')
+    const dialog = await openAttachmentPreview(page, 'liite.pdf')
+    const href = requireValue(
+      await dialog.getByRole('link', { name: 'Lataa' }).getAttribute('href'),
+      'Missing attachment link'
+    )
+    await dialog.getByRole('button', { name: 'Sulje' }).click()
 
-    await expect(
-      page.locator('span.application__form-attachment-filename', {
-        hasText: 'liite.pdf',
-      })
-    ).toBeVisible()
-    await expect(page.getByRole('link', { name: /liite\.pdf/ })).toHaveCount(0)
+    // Liitettä ei ole oikeasti tallennettu, joten myös lähetys simuloidaan
+    const submitUrl = '**/hakemus/api/application'
+    await page.route(submitUrl, (route) =>
+      route.request().method() === 'PUT'
+        ? route.fulfill({ status: 200, json: {} })
+        : route.continue()
+    )
+    try {
+      await getSubmitButton(page).click()
+      await expect(
+        page.getByRole('button', { name: 'liite.pdf', exact: true })
+      ).toHaveCount(0)
+      // Lähetetyn hakemuksen liitteiden osoitteet vapautetaan selaimen muistista
+      await expect(fetchBlob(page, href)).rejects.toThrow()
+    } finally {
+      await page.unroute(submitUrl)
+    }
   })
 
   test('näyttää oikeat aiemmin täytetyt vastaukset', async () => {
