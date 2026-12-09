@@ -18,7 +18,7 @@
          [(-> config :siirtotiedostot :aws-region)
           (-> config :siirtotiedostot :s3-bucket)
           (-> config :siirtotiedostot :transferFileTargetRoleArn)]
-    (saveSiirtotiedosto [_ _ _ _ _ stream _]
+    (saveSiirtotiedosto [_source _category _additional-info _execution-id _file-id stream _retry-count _timestamp]
       (swap! captured-payloads conj (slurp stream))
       (ObjectMetadata. "k" "documentId" ["tag"] nil 0 "v6"))))
 
@@ -39,6 +39,56 @@
    :hakukohde  ["1.2.246.562.20.0001"]
    :person_oid "1.2.246.562.24.0001"
    :content    {:answers [(make-answer :suoritusvuosi-perusopetus "2024")]}})
+
+(describe "siirtotiedosto execution timestamps"
+  (tags :unit)
+  (it "uses the same timestamp for all parts of each transfer file"
+      (let [applications-started-at 123456789
+            forms-started-at 987654321
+            calls (atom [])
+            client (proxy [SiirtotiedostoPalvelu]
+                     [(-> config :siirtotiedostot :aws-region)
+                      (-> config :siirtotiedostot :s3-bucket)
+                      (-> config :siirtotiedostot :transferFileTargetRoleArn)]
+                     (saveSiirtotiedosto [_source category _additional-info execution-id file-id _stream _retry-count timestamp]
+                       (swap! calls conj [category execution-id file-id timestamp])
+                       (ObjectMetadata. "k" "documentId" ["tag"] nil 0 "v6")))
+            service-impl (CommonSiirtotiedostoService. client)]
+        (with-redefs [service/applications-page-size 1
+                      service/forms-page-size 1
+                      application-store/siirtotiedosto-application-ids (fn [_] [{:id 1} {:id 2}])
+                      application-store/siirtotiedosto-applications-for-ids (fn [_] [test-app])
+                      form-store/fetch-forms-with-content-by-ids (fn [_] [test-form])
+                      form-store/siirtotiedosto-form-ids (fn [_] [{:id 1} {:id 2}])
+                      form-store/fetch-forms-by-ids (fn [_] [test-form])]
+          (service/siirtotiedosto-applications service-impl {:execution-uuid "test" :execution-started-at applications-started-at})
+          (service/siirtotiedosto-forms service-impl {:execution-uuid "test" :execution-started-at forms-started-at}))
+        (should= [["hakemus" "test" 1 applications-started-at] ["hakemus" "test" 2 applications-started-at]
+                  ["lomake" "test" 1 forms-started-at] ["lomake" "test" 2 forms-started-at]] @calls)))
+  (it "uses one timestamp for applications and forms in a combined execution"
+      (let [started-at 123456789
+            clock (atom (dec started-at))
+            calls (atom [])
+            client (proxy [SiirtotiedostoPalvelu]
+                     [(-> config :siirtotiedostot :aws-region)
+                      (-> config :siirtotiedostot :s3-bucket)
+                      (-> config :siirtotiedostot :transferFileTargetRoleArn)]
+                     (saveSiirtotiedosto [_source category _additional-info _execution-id _file-id _stream _retry-count timestamp]
+                       (swap! calls conj [category timestamp])
+                       (ObjectMetadata. "k" "documentId" ["tag"] nil 0 "v6")))
+            service-impl (CommonSiirtotiedostoService. client)]
+        (with-redefs [service/current-time-millis (fn [] (swap! clock inc))
+                      application-store/siirtotiedosto-application-ids (fn [_] [{:id 1}])
+                      application-store/siirtotiedosto-applications-for-ids (fn [_] [test-app])
+                      form-store/fetch-forms-with-content-by-ids (fn [_] [test-form])
+                      form-store/siirtotiedosto-form-ids (fn [_] [{:id 1}])
+                      form-store/fetch-forms-by-ids (fn [_] [test-form])]
+          (service/siirtotiedosto-everything service-impl {:execution-uuid "test"})
+          (should= [["hakemus" started-at] ["lomake" started-at]] @calls)
+          (should= started-at @clock)
+          (reset! calls [])
+          (service/siirtotiedosto-everything service-impl {:execution-uuid "test" :execution-started-at started-at})
+          (should= [["hakemus" started-at] ["lomake" started-at]] @calls)))))
 
 
 (describe "siirtotiedosto-service pure helpers"

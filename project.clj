@@ -187,12 +187,12 @@
                  ;; 1.1.3: aleph -> malli tuo tämän, ei pidetä 1.1.1:ssä
                  [org.clojure/test.check "1.1.3"]
                  [com.googlecode.owasp-java-html-sanitizer/owasp-java-html-sanitizer "20260101.1" :exclusions [com.google.guava/guava]]
-                 [software.amazon.awssdk/s3 "2.36.3"]
-                 [software.amazon.awssdk/sqs "2.36.3"]
-                 [software.amazon.awssdk/cloudwatch "2.36.3"]
+                 [software.amazon.awssdk/s3 "2.39.2"]
+                 [software.amazon.awssdk/sqs "2.39.2"]
+                 [software.amazon.awssdk/cloudwatch "2.39.2"]
                  [com.github.ben-manes.caffeine/caffeine "3.1.8"]
                  [org.clojure/data.xml "0.0.8"]
-                 [fi.vm.sade.dokumenttipalvelu/dokumenttipalvelu "6.15-SNAPSHOT"]
+                 [fi.vm.sade.dokumenttipalvelu/dokumenttipalvelu "6.17-SNAPSHOT"]
                  [opiskelijavalinnat-utils.viestinvalitys/kirjasto "1.2.6-SNAPSHOT"]
                  [com.thoughtworks.paranamer/paranamer "2.8.3"]
                  ; these two deps are for routing all other logging frameworks' output to timbre by first piping them to SLF4J and then timbre

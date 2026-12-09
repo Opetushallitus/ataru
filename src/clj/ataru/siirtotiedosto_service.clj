@@ -19,6 +19,7 @@
 
 (def applications-page-size (or (try (Integer/parseInt (-> config :siirtotiedostot :applications-page-size)) (catch Exception _ nil)) 10000))
 (def forms-page-size (or (try (Integer/parseInt (-> config :siirtotiedostot :forms-page-size)) (catch Exception _ nil)) 500))
+(defn current-time-millis [] (System/currentTimeMillis))
 (defn create-new-siirtotiedosto-data [last-siirtotiedosto-data execution-id]
   (log/info "Creating new data, last data" last-siirtotiedosto-data ", exec id" execution-id)
   (if (:success last-siirtotiedosto-data)
@@ -34,11 +35,11 @@
     (merge base-data {:success true :info (:info operation-results)})
     (merge base-data {:success false :error-message (:error-message operation-results)})))
 
-(defn- save-applications-to-s3 [^SiirtotiedostoPalvelu client applications execution-id file-count additional-info]
+(defn- save-applications-to-s3 [^SiirtotiedostoPalvelu client applications execution-id file-count additional-info started-at]
   (let [json (json/generate-string applications)
         stream (input-stream (.getBytes json))]
     (log/info execution-id "Saving" (count applications) "applications as json to s3 in siirtotiedosto, file count" file-count)
-    (try (.saveSiirtotiedosto client "ataru" "hakemus" additional-info execution-id file-count stream 2)
+    (try (.saveSiirtotiedosto client "ataru" "hakemus" additional-info execution-id file-count stream 2 (long started-at))
          {:success true
           :error-message nil}
          (catch Exception e
@@ -46,11 +47,11 @@
            {:success false
             :error-message (.getMessage e)}))))
 
-(defn- save-forms-to-s3 [^SiirtotiedostoPalvelu client forms execution-id file-count additional-info]
+(defn- save-forms-to-s3 [^SiirtotiedostoPalvelu client forms execution-id file-count additional-info started-at]
   (let [json (json/generate-string forms)
         stream (input-stream (.getBytes json))]
     (log/info execution-id "Saving" (count forms) "forms as json to s3 in siirtotiedosto, file count" file-count)
-    (try (.saveSiirtotiedosto client "ataru" "lomake" additional-info execution-id file-count stream 2)
+    (try (.saveSiirtotiedosto client "ataru" "lomake" additional-info execution-id file-count stream 2 (long started-at))
          {:success true
           :error-message nil}
          (catch Exception e
@@ -75,6 +76,7 @@
   (siirtotiedosto-applications
     [_ params]
     (let [execution-id (:execution-uuid params)
+          started-at (or (:execution-started-at params) (current-time-millis))
           chunks-done (atom 0)
           total-count (atom 0)
           changed-ids (->> (application-store/siirtotiedosto-application-ids params)
@@ -94,7 +96,7 @@
                                                                              (toinenaste-enrichment/enrich-with-toinenaste
                                                                                app (get questions-by-form-id (:form app)))))
                                                                     applications-chunk)
-                                                {:keys [success error-message]} (save-applications-to-s3 siirtotiedosto-client enriched-chunk execution-id (inc @chunks-done) (or (:haku-oid params) ""))]
+                                                {:keys [success error-message]} (save-applications-to-s3 siirtotiedosto-client enriched-chunk execution-id (inc @chunks-done) (or (:haku-oid params) "") started-at)]
                                             (log/info execution-id "Applications-chunk" (str (swap! chunks-done inc) "/" (count partitions))
                                                       "complete, took" (- (System/currentTimeMillis) start) ", success " success)
                                             (when success (swap! total-count (fn [acc amt] (+ acc amt)) (count application-ids)))
@@ -109,6 +111,7 @@
   (siirtotiedosto-forms
     [_ params]
     (let [execution-id (:execution-uuid params)
+          started-at (or (:execution-started-at params) (current-time-millis))
           chunks-done (atom 0)
           total-count (atom 0)
           changed-ids (->> (form-store/siirtotiedosto-form-ids params)
@@ -119,7 +122,7 @@
                                     (let [start (System/currentTimeMillis)
                                           forms-chunk (form-store/fetch-forms-by-ids form-ids)
                                           haku-oid (:haku-oid params)
-                                          {:keys [success error-message]} (save-forms-to-s3 siirtotiedosto-client forms-chunk execution-id (inc @chunks-done) (or haku-oid ""))]
+                                          {:keys [success error-message]} (save-forms-to-s3 siirtotiedosto-client forms-chunk execution-id (inc @chunks-done) (or haku-oid "") started-at)]
                                       (log/info execution-id "Forms-chunk" (str (swap! chunks-done inc) "/" (count partitions))
                                                 "complete, took" (- (System/currentTimeMillis) start) ", success " success)
                                       (when success (swap! total-count (fn [acc amt] (+ acc amt)) (count form-ids)))
@@ -133,7 +136,8 @@
 
   (siirtotiedosto-everything
     [this params]
-    (let [applications-result (siirtotiedosto-applications this params)
+    (let [params (assoc params :execution-started-at (or (:execution-started-at params) (current-time-millis)))
+          applications-result (siirtotiedosto-applications this params)
           forms-result        (siirtotiedosto-forms this params)]
       (combine-results applications-result forms-result)))
 
