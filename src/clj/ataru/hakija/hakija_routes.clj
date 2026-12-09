@@ -62,7 +62,8 @@
    secret
    liiteri-cas-client
    koski-service
-   attachment-deadline-service]
+   attachment-deadline-service
+   & [oppija-oid]]
   (let [[application-form-and-person secret-expired? lang-override inactivated? virkailija-oid]
         (hakija-application-service/get-latest-application-by-secret form-by-id-cache
                                                                      koodisto-cache
@@ -85,7 +86,7 @@
                             :operation audit-log/operation-read
                             :session   session
                             :id        {:applicationOid (:key application)}
-                            :oid       virkailija-oid})
+                            :oid       (or virkailija-oid oppija-oid)})
             (response/ok application-form-and-person))
 
           secret-expired?
@@ -106,8 +107,48 @@
   []
   (boolean (:dev? env)))
 
-(declare generate-new-random-key)
 (declare fake-strong-oppija-session-data)
+(declare render-application)
+
+(defn- user-agent [request]
+  (get-in request [:headers "user-agent"]))
+
+(defn- read-oppija-session
+  "Oppijan istunto evästeen perusteella. Istunto kelpaa vain samassa selaimessa, jossa kirjauduttiin."
+  [request]
+  (some-> (get-in request [:cookies "oppija-session" :value])
+          (oss/read-session (user-agent request))))
+
+(defn- oppija-application-access
+  "Saako oppijan istunto käyttää hakemusta: :allowed, :denied tai :unavailable, jos omistajuutta ei voitu
+   tarkistaa (esim. oppijanumerorekisteri ei vastaa). Torjuttu yritys kirjataan auditlokiin."
+  [person-service audit-logger oppija-session application-key]
+  (try
+    (if (hakija-application-service/application-belongs-to-oppija? person-service oppija-session application-key)
+      :allowed
+      (do (log/warn "Oppija session has no access to application" application-key)
+          (audit-log/log audit-logger
+                         {:new       {:denied "Oppija session has no access to application"}
+                          :operation audit-log/operation-failed
+                          :session   nil
+                          :oid       (get-in oppija-session [:data :person-oid])
+                          :id        {:applicationOid application-key}})
+          :denied))
+    (catch Exception e
+      (log/error e "Could not check access of oppija session to application" application-key)
+      :unavailable)))
+
+(defn- hakeminen-tunnistautuneena-enabled?
+  "Oppijan istunnon käyttö hakemuspalvelussa (hakeminen ja hakemuksen muokkaus tunnistautuneena)."
+  []
+  (fc/feature-enabled? :hakeminen-tunnistautuneena))
+
+(defn- oppija-session-cookie [session-key]
+  {:value     session-key
+   :path      "/hakemus"
+   :http-only true
+   :secure    true
+   :same-site :lax})
 
 (api/defroutes test-routes
   (api/undocumented
@@ -124,16 +165,13 @@
           secret
           (response/not-found "Not found"))
         (response/not-found "Not found")))
-    (api/POST "/fake-strong-auth-session" []
+    (api/POST "/fake-strong-auth-session" [:as request]
       (if (is-dev-env?)
-        (let [new-session-key (generate-new-random-key)]
-          (oss/persist-session! new-session-key "fake-strong-auth" (fake-strong-oppija-session-data))
+        (let [new-session-key (oss/generate-new-random-key)]
+          (oss/persist-session! new-session-key "fake-strong-auth" (fake-strong-oppija-session-data) (user-agent request))
           (-> (response/ok {:session-key new-session-key})
               (update :cookies (fn [cookies]
-                                 (assoc cookies :oppija-session {:value     new-session-key
-                                                                 :path      "/hakemus"
-                                                                 :http-only true
-                                                                 :secure    true})))))
+                                 (assoc cookies :oppija-session (oppija-session-cookie new-session-key))))))
         (response/not-found "Not found")))
     (api/GET "/alter-application-to-hakuaikaloppu-for-secret/:secret" [secret]
       (if (is-dev-env?)
@@ -190,7 +228,6 @@
 (defn- not-blank? [x]
   (not (clojure.string/blank? x)))
 
-(defn generate-new-random-key [] (str (UUID/randomUUID)))
 
 (defn- fake-strong-oppija-session-data []
   {:person-oid "1.2.246.562.24.73833272757"
@@ -213,6 +250,26 @@
 (defn hakija-auth-routes [{:keys [audit-logger]}]
   (api/context "/auth" []
     :tags ["hakija-auth-api"]
+    ; Hakemuksen avaus oppijan sessiolla (esim. Oma Opintopolusta). Jos sessiota ei ole, ohjataan
+    ; CAS-oppija-kirjautumiseen, joka kertakirjautumisen ansiosta ei yleensä vaadi uutta tunnistautumista.
+    (api/undocumented
+      (api/GET "/application/:application-key" [:as request]
+        :path-params [application-key :- s/Str]
+        :query-params [{lang :- s/Str nil}]
+        (cond (or (not (hakeminen-tunnistautuneena-enabled?))
+                  (not (re-matches #"[0-9A-Za-z.\-]+" application-key)))
+              (response/not-found "<h1>Page not found</h1>")
+
+              (:logged-in (read-oppija-session request))
+              (-> (response/ok (render-application lang))
+                  (response/content-type "text/html; charset=utf-8"))
+
+              :else
+              (response/found
+                (str (-> config :public-config :applicant :service_url)
+                     "/hakemus/auth/oppija?lang=" (if (contains? #{"fi" "sv" "en"} lang) lang "fi")
+                     "&target=" (-> config :public-config :applicant :service_url)
+                     "/hakemus/auth/application/" application-key)))))
     (api/GET "/oppija" [:as request]
       :query-params [{ticket :- s/Str nil}
                      {target :- s/Str nil}
@@ -226,18 +283,15 @@
                      (:body))
               parsed-attributes (cas-oppija-utils/parse-oppija-attributes-if-successful rs)]
           (if parsed-attributes
-            (let [new-session-key (generate-new-random-key)]
+            (let [new-session-key (oss/generate-new-random-key)]
               (audit-log/log audit-logger
                              {:new       parsed-attributes
                               :operation audit-log/operation-oppija-login
                               :session   (:session request)
-                              :id        {:oppija-session new-session-key}})
-              (oss/persist-session! new-session-key ticket parsed-attributes)
+                              :id        {:oppija-session (oss/key-hash new-session-key)}})
+              (oss/persist-session! new-session-key ticket parsed-attributes (user-agent request))
               (-> (response/found target)
-                  (update :cookies (fn [c] (assoc c :oppija-session {:value     new-session-key
-                                                                     :path      "/hakemus"
-                                                                     :http-only true
-                                                                     :secure    true})))))
+                  (update :cookies (fn [c] (assoc c :oppija-session (oppija-session-cookie new-session-key))))))
             ;fixme, mitä tehdään jos tiketin validointi epäonnistui?
             (response/bad-request))))
       (catch Exception e
@@ -264,15 +318,14 @@
                        {:new       {}
                         :operation audit-log/operation-oppija-logout
                         :session   (:session request)
-                        :id        {:oppija-session oppija-session-key}})
+                        :id        {:oppija-session (some-> oppija-session-key oss/key-hash)}})
         (response/found destination))
       (catch Exception e
         (log/error e "Virhe oppijan uloskirjautumisessa.")
         (response/internal-server-error))))
   (api/GET "/session" [:as request]
     (try
-      (let [oppija-session (get-in request [:cookies "oppija-session" :value])
-            session (oss/read-session oppija-session)
+      (let [session (read-oppija-session request)
             trimmed-session {:fields       (get-in session [:data :fields])
                              :display-name (get-in session [:data :display-name])
                              :auth-type    (get-in session [:data :auth-type])
@@ -287,6 +340,7 @@
         (response/internal-server-error))))))
 
 (defn api-routes [{:keys [tarjonta-service
+                          person-service
                           job-runner
                           maksut-service
                           organization-service
@@ -347,11 +401,10 @@
       :summary "Submit application"
       :body [application ataru-schema/Application]
       (let [session {:session request}
-            tunnistautunut? (and (fc/feature-enabled? :hakeminen-tunnistautuneena)
+            tunnistautunut? (and (hakeminen-tunnistautuneena-enabled?)
                                  (:tunnistautunut application))
             oppija-session-from-db (when tunnistautunut?
-                                     (some-> (get-in request [:cookies "oppija-session" :value])
-                                             (oss/read-session)))]
+                                     (read-oppija-session request))]
         (log/info "Submit application, tunnistautunut" tunnistautunut?
                   ", session logged in" (:logged-in oppija-session-from-db)
                   ", auth-type" (get-in oppija-session-from-db [:data :auth-type]))
@@ -396,12 +449,89 @@
                session
                liiteri-cas-client
                maksut-service
-               attachment-deadline-service)
+               attachment-deadline-service
+               nil)
              {:passed? false :failures failures :code code}
              (response/bad-request {:failures failures :code code})
 
              {:passed? true :id application-id}
              (response/ok {:id application-id})))
+    (api/GET "/oppija/application/:application-key" [:as request]
+      :summary "Get submitted application of the logged in oppija"
+      :path-params [application-key :- s/Str]
+      :return ataru-schema/ApplicationWithPersonFormPaymentAndTutkinnot
+      (let [oppija-session (read-oppija-session request)]
+        (cond (not (hakeminen-tunnistautuneena-enabled?))
+              (response/not-found {:error "Not found"})
+
+              (not (:logged-in oppija-session))
+              (response/unauthorized {:code :oppija-session-not-found})
+
+              :else
+              (case (oppija-application-access person-service audit-logger oppija-session application-key)
+                :denied
+                (response/not-found {:error "No application found"})
+
+                :unavailable
+                (response/service-unavailable {:error "Service unavailable"})
+
+                :allowed
+                (get-application form-by-id-cache
+                                 koodisto-cache
+                                 ohjausparametrit-service
+                                 application-service
+                                 organization-service
+                                 tarjonta-service
+                                 hakukohderyhma-settings-cache
+                                 audit-logger
+                                 (:session request)
+                                 {:oppija application-key}
+                                 liiteri-cas-client
+                                 koski-service
+                                 attachment-deadline-service
+                                 (get-in oppija-session [:data :person-oid]))))))
+    (api/PUT "/oppija/application" [:as request]
+      :summary "Edit application of the logged in oppija"
+      :body [application ataru-schema/Application]
+      (let [oppija-session  (read-oppija-session request)
+            application-key (:key application)]
+        (cond (not (hakeminen-tunnistautuneena-enabled?))
+              (response/not-found {:error "Not found"})
+
+              (not (:logged-in oppija-session))
+              (response/unauthorized {:code :oppija-edit-session-not-found})
+
+              :else
+              (case (oppija-application-access person-service audit-logger oppija-session application-key)
+                :denied
+                (response/not-found {:error "No application found"})
+
+                :unavailable
+                (response/service-unavailable {:code :internal-server-error})
+
+                :allowed
+                (match (hakija-application-service/handle-application-edit
+                         form-by-id-cache
+                         koodisto-cache
+                         tarjonta-service
+                         job-runner
+                         organization-service
+                         ohjausparametrit-service
+                         hakukohderyhma-settings-cache
+                         audit-logger
+                         (-> application
+                             (dissoc :secret :virkailija-secret)
+                             (assoc :oppija-edit-key application-key))
+                         (:session request)
+                         liiteri-cas-client
+                         maksut-service
+                         attachment-deadline-service
+                         oppija-session)
+                       {:passed? false :failures failures :code code}
+                       (response/bad-request {:failures failures :code code})
+
+                       {:passed? true :id application-id}
+                       (response/ok {:id application-id}))))))
     (api/GET "/application" {session :session}
       :summary "Get submitted application by secret"
       :query-params [{secret :- s/Str nil}
@@ -453,8 +583,7 @@
       :summary "Returns exams from Koski for strongly authenticated applicant"
       :query-params [tutkinto-levels :- s/Str]
       :return [koski-schema/AtaruKoskiTutkinto]
-      (let [oppija-session (get-in request [:cookies "oppija-session" :value])
-            session (oss/read-session oppija-session)
+      (let [session (read-oppija-session request)
             tutkinto-level-list (str/split tutkinto-levels #",")]
          (if-let [henkilo-oid (get-in session [:data :person-oid])]
           (if-let [oppija-response (koski/get-tutkinnot-for-oppija koski-service true henkilo-oid)]
@@ -482,13 +611,19 @@
             :complete (response/created "" {:stored-file stored-file})
             :bad-request (response/bad-request {})
             :liiteri-error (response/internal-server-error {}))))
-      (api/GET "/:key" []
+      (api/GET "/:key" [:as request]
         :summary "Download a file"
         :path-params [key :- s/Str]
         :query-params [{secret :- s/Str nil}
-                       {virkailija-secret :- s/Str nil}]
-        (if (hakija-application-service/can-access-attachment?
-              secret virkailija-secret key)
+                       {virkailija-secret :- s/Str nil}
+                       {application-key :- s/Str nil}]
+        (if (and (fc/feature-enabled? :attachment-download-allowed)
+                 (if (or (not-blank? secret) (not-blank? virkailija-secret))
+                   (hakija-application-service/can-access-attachment?
+                     secret virkailija-secret key)
+                   (and (hakeminen-tunnistautuneena-enabled?)
+                        (hakija-application-service/can-access-attachment-by-oppija-session?
+                          person-service (read-oppija-session request) application-key key))))
           (if-let [file (file-store/get-file liiteri-cas-client key)]
             (-> (:body file)
                 response/ok
@@ -521,8 +656,7 @@
       :summary "Check if a person has already applied"
       :body [has-applied-params ataru-schema/HasAppliedParams]
       (let [{:keys [haku-oid ssn email eidas-id]} has-applied-params
-            oppija-session-from-db (some-> (get-in request [:cookies "oppija-session" :value])
-                                           (oss/read-session))]
+            oppija-session-from-db (read-oppija-session request)]
         (log/info "Checking has-applied for haku" haku-oid "by" (cond (some? ssn) "ssn" (some? eidas-id) "eidas-id" :else "email") "logged-in" (boolean (:logged-in oppija-session-from-db)))
         (cond (some? ssn)
               (response/ok (application-store/has-ssn-applied haku-oid ssn))
