@@ -17,7 +17,7 @@
                        (-> config :siirtotiedostot :s3-bucket)
                        (-> config :siirtotiedostot :transferFileTargetRoleArn)]
                       ;very raw and uninteresting override, but as long as it doesn't throw...
-                      (saveSiirtotiedosto [a b c d e f g] (new ObjectMetadata
+                      (saveSiirtotiedosto [a b c d e f g h] (new ObjectMetadata
                                                                "key"
                                                                "documentId"
                                                                ["tag"]
@@ -32,7 +32,7 @@
                       [(-> config :siirtotiedostot :aws-region)
                        (-> config :siirtotiedostot :s3-bucket)
                        (-> config :siirtotiedostot :transferFileTargetRoleArn)]
-                      (saveSiirtotiedosto [a b c d e f g] (throw (new RuntimeException error-message))))] ;Always fails
+                      (saveSiirtotiedosto [a b c d e f g h] (throw (new RuntimeException error-message))))] ;Always fails
     mock-client))
 
 (def audit-logger (audit-log/new-dummy-audit-logger))
