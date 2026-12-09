@@ -1009,17 +1009,21 @@
               session
               [(:application-key information-request)]
               [:edit-applications])
-          (-> (information-request/store session
-                                         (-> information-request
-                                             (assoc :message-type
-                                                    (if (information-request :single-message)
-                                                      (-> "single-information-request")
-                                                      (-> "information-request"))))
-                                         job-runner)
-              (dissoc :reminder-processed-time)
-              (assoc :first-name (get-in session [:identity :first-name])
-                     :last-name (get-in session [:identity :last-name]))
-              response/ok)
+          (if (seq (application-store/nonexistent-application-keys [(:application-key information-request)]))
+            (response/not-found {:error (str "Hakemusta "
+                                             (:application-key information-request)
+                                             " ei löydy")})
+            (-> (information-request/store session
+                                           (-> information-request
+                                               (assoc :message-type
+                                                      (if (information-request :single-message)
+                                                        (-> "single-information-request")
+                                                        (-> "information-request"))))
+                                           job-runner)
+                (dissoc :reminder-processed-time)
+                (assoc :first-name (get-in session [:identity :first-name])
+                       :last-name (get-in session [:identity :last-name]))
+                response/ok))
           (response/unauthorized {:error (str "Hakemuksen "
                                               (:application-key information-request)
                                               " käsittely ei ole sallittu")})))
@@ -1028,7 +1032,7 @@
         :body [body {:message-and-subject {:message s/Str
                                            :subject s/Str}
                      :add-update-link     s/Bool
-                     :recipient-target    s/Str
+                     :recipient-target    ataru-schema/InformationRequestRecipientTarget
                      :application-keys    [s/Str]}]
         :summary "Send information requests to multiple applicants"
         :return {}
@@ -1039,15 +1043,18 @@
               session
               (:application-keys body)
               [:edit-applications])
-          (do (information-request/mass-store
-               (assoc (:message-and-subject body)
-                      :recipient-target (:recipient-target body)
-                      :add-update-link (:add-update-link body)
-                      :message-type "mass-information-request")
-                (:application-keys body)
-                (get-in session [:identity :oid])
-                job-runner)
-              (response/accepted {}))
+          (if-let [nonexistent-keys (seq (application-store/nonexistent-application-keys (:application-keys body)))]
+            (response/bad-request {:error            "Kaikkia hakemuksia ei löydy, viestejä ei lähetetty"
+                                   :application-keys nonexistent-keys})
+            (do (information-request/mass-store
+                 (assoc (:message-and-subject body)
+                        :recipient-target (:recipient-target body)
+                        :add-update-link (:add-update-link body)
+                        :message-type "mass-information-request")
+                  (:application-keys body)
+                  (get-in session [:identity :oid])
+                  job-runner)
+                (response/accepted {})))
           (response/unauthorized {:error "Hakemusten käsittely ei ole sallittu"})))
 
       (api/POST "/excel" {session :session}
