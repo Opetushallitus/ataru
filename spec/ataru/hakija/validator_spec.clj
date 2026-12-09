@@ -576,7 +576,7 @@
 
 
   (it "fails validation when validating fields from oppija-session when locked field has changed"
-      (should= '("Hakemus-answer '020202A0202' does not equal session-answer '120997-9998' for key :ssn" "Hakemus-answer 'Eemil' does not equal session-answer 'Timo' for key :first-name")
+      (should= '("Hakemus-answer does not equal session-answer for key :ssn" "Hakemus-answer does not equal session-answer for key :first-name")
                (validator/validate-tunnistautunut-oppija-fields answers-by-key base-oppija-session false)))
 
   (it "passes validation when validating fields from oppija-session when locked fields have not changed"

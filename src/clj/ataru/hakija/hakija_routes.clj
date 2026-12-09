@@ -217,7 +217,7 @@
       :query-params [{ticket :- s/Str nil}
                      {target :- s/Str nil}
                      {lang :- s/Str nil}]
-      (log/info "login with lang" lang ",ticket" ticket ". Redirect-to" target ". Cookies" (get-in request [:cookies "oppija-session" :value]))
+      (log/info "login with lang" lang ",ticket" ticket ". Redirect-to" target)
       (try
         (if (nil? ticket)
           (response/found
@@ -259,7 +259,7 @@
       (let [oppija-session-key (get-in request [:cookies "oppija-session" :value])
             result (oss/delete-session-by-key! oppija-session-key)
             destination (cas-oppija-utils/parse-cas-oppija-logout-url (or (keyword lang) :fi))]
-        (log/info "LOGOUT for session " oppija-session-key "; result" result ", dest" destination)
+        (log/info "LOGOUT for oppija session; result" result ", dest" destination)
         (audit-log/log audit-logger
                        {:new       {}
                         :operation audit-log/operation-oppija-logout
@@ -352,7 +352,9 @@
             oppija-session-from-db (when tunnistautunut?
                                      (some-> (get-in request [:cookies "oppija-session" :value])
                                              (oss/read-session)))]
-        (log/info "Submit application, tunnistautunut" tunnistautunut? ", session" oppija-session-from-db)
+        (log/info "Submit application, tunnistautunut" tunnistautunut?
+                  ", session logged in" (:logged-in oppija-session-from-db)
+                  ", auth-type" (get-in oppija-session-from-db [:data :auth-type]))
         (match (hakija-application-service/handle-application-submit
                  form-by-id-cache
                  koodisto-cache
@@ -519,10 +521,9 @@
       :summary "Check if a person has already applied"
       :body [has-applied-params ataru-schema/HasAppliedParams]
       (let [{:keys [haku-oid ssn email eidas-id]} has-applied-params
-            session (:session request)
             oppija-session-from-db (some-> (get-in request [:cookies "oppija-session" :value])
                                            (oss/read-session))]
-        (log/info "Checking has-applied" has-applied-params "session" session "logged-in" (boolean (:logged-in oppija-session-from-db)))
+        (log/info "Checking has-applied for haku" haku-oid "by" (cond (some? ssn) "ssn" (some? eidas-id) "eidas-id" :else "email") "logged-in" (boolean (:logged-in oppija-session-from-db)))
         (cond (some? ssn)
               (response/ok (application-store/has-ssn-applied haku-oid ssn))
               (some? eidas-id)
