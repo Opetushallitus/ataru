@@ -1121,45 +1121,78 @@ textarea.application__form-text-area__size-large {
   visibility: hidden;
 }
 
+// Ulkoasu vastaa hakijan muita ilmoitusmodaaleja (.application__ht-notification-*).
 .application__attachment-downloaded-dialog {
-  width: ~"min(60rem, calc(100vw - 2rem))";
-  padding: 2rem;
-  border: 0;
-  border-radius: 3px;
+  margin: 2 * @total-banner-height auto auto;
+  width: 60%;
+  min-width: 300px;
+  max-width: 1000px;
+  padding: 1.5rem 2rem;
+  border: 3px solid @primary-green-700;
   box-shadow: 0 6px 6px rgba(0, 0, 0, 0.6);
+  background-color: @white;
   color: inherit;
-  text-align: center;
+  text-align: left;
   &::backdrop {
     background-color: @dark-overlay;
   }
 
+  .application__attachment-downloaded-dialog-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
   .application__attachment-downloaded-dialog-title {
-    margin: 0 0 1.5rem;
+    margin: 0.67em 0;
     font-size: 36px;
+    font-weight: bold;
     overflow-wrap: anywhere;
     &:focus {
       outline: none;
     }
   }
 
-  p {
+  .application__attachment-downloaded-dialog-close {
+    display: flex;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+    &:focus-visible {
+      outline: 2px solid @primary-green-700;
+      outline-offset: 2px;
+    }
+  }
+
+  p,
+  .application__attachment-downloaded-dialog-button {
     font-size: 18px;
   }
 
   .application__attachment-downloaded-dialog-button {
     .primary-button;
-    margin-top: 1rem;
-    padding: 0.5rem 1.5rem;
+    width: 100%;
+    max-width: 300px;
+    height: 40px;
+    margin-top: 20px;
     background: @primary-green-700;
     color: @white;
-    font-size: 18px;
-    &:hover {
-      background: @primary-green-900;
+    text-align: center;
+    // Hiirellä painettaessa fokusrengasta ei näytetä, näppäimistökäytössä näytetään.
+    &:focus:not(:focus-visible) {
+      outline: none;
+      box-shadow: none;
     }
   }
 
   @media only screen and (max-width: @desktop-content-width) {
-    padding: 1.5rem 1rem;
+    margin-top: @total-banner-height-mobile + 20px;
+    width: 92%;
+    border: 2px solid @button-blue;
+    box-shadow: 0 4px 4px rgba(0, 0, 0, 0.6);
 
     .application__attachment-downloaded-dialog-title {
       font-size: 26px;
@@ -1168,6 +1201,10 @@ textarea.application__form-text-area__size-large {
     p,
     .application__attachment-downloaded-dialog-button {
       font-size: 16px;
+    }
+
+    .application__attachment-downloaded-dialog-button {
+      margin-top: 0.5rem;
     }
   }
 }

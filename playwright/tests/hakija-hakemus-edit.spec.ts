@@ -452,7 +452,15 @@ test.describe('Hakijan hakemuksen muokkaus', () => {
     await expect(
       dialog.getByRole('heading', { name: 'Liite ladattiin onnistuneesti' })
     ).toBeFocused()
-    await dialog.getByRole('button', { name: 'Sulje' }).click()
+    // Modaalin voi sulkea sekä kulman sulkupainikkeesta että Sulje-painikkeesta
+    const closeButtons = dialog.getByRole('button', { name: 'Sulje' })
+    await expect(closeButtons).toHaveCount(2)
+    await closeButtons.first().click()
+    await expect(dialog).toBeHidden()
+
+    await download.click()
+    await expect(dialog).toBeVisible()
+    await closeButtons.last().click()
     await expect(dialog).toBeHidden()
   })
 

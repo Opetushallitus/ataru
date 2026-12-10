@@ -111,12 +111,17 @@
       [:dialog.application__attachment-downloaded-dialog
        {:ref              dialog-ref
         :aria-labelledby  title-id
-        :aria-describedby text-id
-        :closedby         "any"}
-       [:h2.application__attachment-downloaded-dialog-title
-        {:id        title-id
-         :tab-index -1}
-        (tu/get-hakija-translation :attachment-downloaded-title lang)]
+        :aria-describedby text-id}
+       [:div.application__attachment-downloaded-dialog-top
+        [:h2.application__attachment-downloaded-dialog-title
+         {:id        title-id
+          :tab-index -1}
+         (tu/get-hakija-translation :attachment-downloaded-title lang)]
+        [:form {:method "dialog"}
+         [:button.application__attachment-downloaded-dialog-close
+          {:aria-label (tu/get-hakija-translation :close lang)
+           :title      (tu/get-hakija-translation :close lang)}
+          [:i.material-icons-outlined {:aria-hidden "true"} "close"]]]]
        [:p {:id text-id}
         (tu/get-hakija-translation :attachment-downloaded-notice lang)]
        [:form {:method "dialog"}
