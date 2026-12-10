@@ -337,6 +337,7 @@
   (case order-id-prefix
     "OTR" "oikeustulkkirekisteri@oph.fi"
     "AKR" "auktoris.lautakunta@oph.fi"
+    "YKIAR" "kielitutkinnot@oph.fi"
     "recognition@oph.fi"))
 
 (defn create-decision-email
