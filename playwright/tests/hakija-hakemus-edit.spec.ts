@@ -181,6 +181,58 @@ const injectEditFieldFormData = async (page: Page, formId: number) => {
   }
 }
 
+// Testiympäristössä ei ole liitepalvelua, joten liitteen lataus palvelimelle simuloidaan.
+const mockAttachmentUpload = async (page: Page): Promise<void> => {
+  await page.route('**/hakemus/api/files/signed-upload**', (route) =>
+    route.fulfill({
+      json: {
+        key: 'pw-liite-key',
+        'signed-url': '/pw-signed-upload/pw-liite-key',
+      },
+    })
+  )
+  await page.route('**/pw-signed-upload/**', (route) =>
+    route.fulfill({ status: 200, body: '' })
+  )
+  await page.route('**/hakemus/api/files/mark-upload-delivered**', (route) =>
+    route.fulfill({ status: 201, json: {} })
+  )
+}
+
+const attachmentContent = '%PDF-1.4\n%%EOF\n'
+
+const addAttachment = async (
+  page: Page,
+  filename: string,
+  content: string = attachmentContent
+): Promise<void> => {
+  await page.locator('#pw-f-18-attachment-upload-button').setInputFiles({
+    name: filename,
+    mimeType: 'application/pdf',
+    buffer: Buffer.from(content),
+  })
+  await expect(
+    page.locator('.application__form-attachment-check-mark')
+  ).toBeVisible()
+}
+
+const previewLink = (page: Page) =>
+  page.getByRole('link', {
+    name: 'Esikatsele liite (avautuu uuteen välilehteen)',
+  })
+
+const downloadLink = (page: Page) =>
+  page.getByRole('link', { name: 'Lataa liite' })
+
+const removeButton = (page: Page) =>
+  page.getByRole('button', { name: 'Poista liite' })
+
+const fetchBlob = (page: Page, url: string) =>
+  page.evaluate(async (blobUrl) => {
+    const blob = await (await fetch(blobUrl)).blob()
+    return { type: blob.type, text: await blob.text() }
+  }, url)
+
 const getFormFields = (page: Page) =>
   page.locator('.application__form-content-area .application__form-field')
 
@@ -357,6 +409,171 @@ test.describe('Hakijan hakemuksen muokkaus', () => {
     await expect(page.getByTestId('phone-input')).toHaveValue(
       seededValues.phone
     )
+  })
+
+  test('liitteen voi esikatsella ja ladata ennen hakemuksen lähettämistä', async () => {
+    const formKey = requireValue(lomakkeenAvain, 'Missing form key')
+    await mockAttachmentUpload(page)
+    await page.goto(getHakijanNakymanOsoite(formKey))
+
+    await addAttachment(page, 'liite.pdf')
+
+    const preview = previewLink(page)
+    await expect(preview).toHaveAttribute('href', /^blob:/)
+    await expect(preview).toHaveAttribute('target', '_blank')
+    await expect(preview).toHaveAttribute('rel', 'noopener noreferrer')
+    await expect(preview).toHaveAccessibleDescription(/liite\.pdf/)
+    const href = requireValue(
+      await preview.getAttribute('href'),
+      'Missing attachment link'
+    )
+
+    const download = downloadLink(page)
+    await expect(download).toHaveAttribute('href', href)
+    await expect(download).toHaveAttribute('download', 'liite.pdf')
+
+    // Tyyppi tunnistetaan tiedoston sisällöstä
+    expect(await fetchBlob(page, href)).toEqual({
+      type: 'application/pdf',
+      text: attachmentContent,
+    })
+
+    // Latauksen jälkeen muistutetaan poistamaan tiedosto yhteiskäyttöiseltä koneelta
+    const downloadEvent = page.waitForEvent('download')
+    await download.click()
+    expect((await downloadEvent).suggestedFilename()).toBe('liite.pdf')
+    const dialog = page.getByRole('dialog', {
+      name: 'Liite ladattiin onnistuneesti',
+    })
+    await expect(dialog).toBeVisible()
+    await expect(dialog).toHaveAccessibleDescription(
+      'Jos latasit tiedoston yhteiskäyttöiselle tietokoneelle, muista poistaa se käytön jälkeen.'
+    )
+    await expect(
+      dialog.getByRole('heading', { name: 'Liite ladattiin onnistuneesti' })
+    ).toBeFocused()
+    // Modaalin voi sulkea sekä kulman sulkupainikkeesta että Sulje-painikkeesta
+    const closeButtons = dialog.getByRole('button', { name: 'Sulje' })
+    await expect(closeButtons).toHaveCount(2)
+    await closeButtons.first().click()
+    await expect(dialog).toBeHidden()
+
+    await download.click()
+    await expect(dialog).toBeVisible()
+    await closeButtons.last().click()
+    await expect(dialog).toBeHidden()
+  })
+
+  test('liitteen toimintojen selite näytetään työkaluvihjeenä', async () => {
+    const formKey = requireValue(lomakkeenAvain, 'Missing form key')
+    await mockAttachmentUpload(page)
+    await page.goto(getHakijanNakymanOsoite(formKey))
+
+    await addAttachment(page, 'liite.pdf')
+    const tooltip = page
+      .locator('.application__attachment-action-tooltip')
+      .filter({ hasText: 'Esikatsele liite' })
+
+    await expect(tooltip).toBeHidden()
+    await previewLink(page).hover()
+    await expect(tooltip).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(tooltip).toBeHidden()
+
+    await page.mouse.move(0, 0)
+    await downloadLink(page).focus()
+    await page.keyboard.press('Shift+Tab')
+    await expect(previewLink(page)).toBeFocused()
+    await expect(tooltip).toBeVisible()
+  })
+
+  test('liitteen poistoa vahvistettaessa muut toiminnot piilotetaan', async () => {
+    const formKey = requireValue(lomakkeenAvain, 'Missing form key')
+    await mockAttachmentUpload(page)
+    await page.goto(getHakijanNakymanOsoite(formKey))
+
+    await addAttachment(page, 'liite.pdf')
+    const href = requireValue(
+      await downloadLink(page).getAttribute('href'),
+      'Missing attachment link'
+    )
+
+    await removeButton(page).click()
+    const cancel = page.getByRole('button', { name: 'Älä poista' })
+    await expect(cancel).toBeFocused()
+    // Hiirellä avattaessa fokusrengasta ei näytetä
+    await expect(cancel).toHaveCSS('box-shadow', 'none')
+    await expect(previewLink(page)).toHaveCount(0)
+    await expect(downloadLink(page)).toHaveCount(0)
+    await expect(removeButton(page)).toHaveCount(0)
+
+    await cancel.click()
+    await expect(removeButton(page)).toBeFocused()
+    await expect(previewLink(page)).toBeVisible()
+
+    // Näppäimistöllä avattaessa fokusrengas näytetään
+    await page.keyboard.press('Enter')
+    await expect(cancel).toBeFocused()
+    await expect(cancel).not.toHaveCSS('box-shadow', 'none')
+    await page.keyboard.press('Enter')
+    await expect(removeButton(page)).toBeFocused()
+
+    await removeButton(page).click()
+    await page.getByRole('button', { name: 'Vahvista poisto' }).click()
+    await expect(page.getByText('liite.pdf')).toHaveCount(0)
+    // Poistetun liitteen osoite vapautetaan selaimen muistista
+    await expect(fetchBlob(page, href)).rejects.toThrow()
+  })
+
+  test('liitettä, jota selain ei osaa näyttää, voi vain ladata', async () => {
+    const formKey = requireValue(lomakkeenAvain, 'Missing form key')
+    await mockAttachmentUpload(page)
+    await page.goto(getHakijanNakymanOsoite(formKey))
+
+    // Tiedostopääte ei ratkaise tyyppiä, vaan tiedoston sisältö
+    const content = '<html><body>liite</body></html>'
+    await addAttachment(page, 'liite.pdf', content)
+
+    await expect(previewLink(page)).toHaveCount(0)
+    await expect(downloadLink(page)).toHaveAttribute('download', 'liite.pdf')
+    const href = requireValue(
+      await downloadLink(page).getAttribute('href'),
+      'Missing attachment link'
+    )
+    expect(await fetchBlob(page, href)).toEqual({
+      type: 'application/octet-stream',
+      text: content,
+    })
+  })
+
+  test('hakemuksen muokkauksessa lisätyn liitteen voi esikatsella lähettämiseen asti', async () => {
+    const secret = requireModifySecret(modifySecret)
+    await mockAttachmentUpload(page)
+    await page.goto(`/hakemus?modify=${secret}`)
+
+    await addAttachment(page, 'liite.pdf')
+    await expect(previewLink(page)).toBeVisible()
+    const href = requireValue(
+      await downloadLink(page).getAttribute('href'),
+      'Missing attachment link'
+    )
+
+    // Liitettä ei ole oikeasti tallennettu, joten myös lähetys simuloidaan
+    const submitUrl = '**/hakemus/api/application'
+    await page.route(submitUrl, (route) =>
+      route.request().method() === 'PUT'
+        ? route.fulfill({ status: 200, json: {} })
+        : route.continue()
+    )
+    try {
+      await getSubmitButton(page).click()
+      await expect(previewLink(page)).toHaveCount(0)
+      await expect(downloadLink(page)).toHaveCount(0)
+      // Lähetetyn hakemuksen liitteiden osoitteet vapautetaan selaimen muistista
+      await expect(fetchBlob(page, href)).rejects.toThrow()
+    } finally {
+      await page.unroute(submitUrl)
+    }
   })
 
   test('näyttää oikeat aiemmin täytetyt vastaukset', async () => {

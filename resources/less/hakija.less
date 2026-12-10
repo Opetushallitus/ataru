@@ -975,8 +975,14 @@ textarea.application__form-text-area__size-large {
   }
 }
 
+.application__form-attachment-status {
+  display: flex;
+  align-items: center;
+}
+
 .application__form-attachment-check-mark-container {
   flex: inherit;
+  margin-right: 8px;
 }
 
 .application__form-attachment-check-mark {
@@ -1006,6 +1012,12 @@ textarea.application__form-text-area__size-large {
   &:last-child {
     margin-right: 0px;
   }
+  // Fokus siirretään vahvistuspainikkeisiin ohjelmallisesti, joten rengas näytetään
+  // vain näppäimistökäytössä (:focus-visible) eikä hiirellä klikattaessa.
+  &:focus:not(:focus-visible) {
+    outline: none;
+    box-shadow: none;
+  }
   &__confirm {
     background-color: @sg-color-red;
     color: white;
@@ -1022,6 +1034,179 @@ textarea.application__form-text-area__size-large {
   font-size: 14px;
   display: flex;
   word-break: break-all;
+}
+
+.application__form-attachment-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.application__attachment-action {
+  position: relative;
+  display: inline-flex;
+
+  // Sisäkkäin, jotta hakijan yleinen linkkityyli (body.ataru-app__hakija a) ei
+  // värjää linkkinä toteutettuja kuvakkeita.
+  .application__attachment-action-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: none;
+    color: #2a2a2a;
+    cursor: pointer;
+    &:hover {
+      background-color: @primary-green-100;
+      color: #2a2a2a;
+    }
+    &:focus-visible {
+      .accessible-focus-ring();
+    }
+  }
+}
+
+.application__attachment-action-icon {
+  fill: currentColor;
+}
+
+// Työkaluvihje painikkeen yläpuolella. Alareunan täyte jatkaa hiiren aluetta
+// painikkeesta vihjeeseen, jotta vihjeen päälle voi siirtyä sen katoamatta.
+.application__attachment-action-tooltip {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  z-index: 10;
+  padding-bottom: 8px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  visibility: hidden;
+}
+
+.application__attachment-action-tooltip-text {
+  position: relative;
+  display: block;
+  padding: 6px 12px;
+  border-radius: 4px;
+  background-color: @white;
+  color: @neutral-grey-900;
+  font-size: 16px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  &::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    margin-left: -6px;
+    border: 6px solid transparent;
+    border-top-color: @white;
+  }
+}
+
+@media (hover: hover) {
+  .application__attachment-action:hover .application__attachment-action-tooltip {
+    visibility: visible;
+  }
+}
+
+.application__attachment-action-button:focus-visible + .application__attachment-action-tooltip {
+  visibility: visible;
+}
+
+.application__attachment-action.application__attachment-action--tooltip-hidden .application__attachment-action-tooltip {
+  visibility: hidden;
+}
+
+// Ulkoasu vastaa hakijan muita ilmoitusmodaaleja (.application__ht-notification-*).
+.application__attachment-downloaded-dialog {
+  margin: 2 * @total-banner-height auto auto;
+  width: 60%;
+  min-width: 300px;
+  max-width: 1000px;
+  padding: 1.5rem 2rem;
+  border: 3px solid @primary-green-700;
+  box-shadow: 0 6px 6px rgba(0, 0, 0, 0.6);
+  background-color: @white;
+  color: inherit;
+  text-align: left;
+  &::backdrop {
+    background-color: @dark-overlay;
+  }
+
+  .application__attachment-downloaded-dialog-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .application__attachment-downloaded-dialog-title {
+    margin: 0.67em 0;
+    font-size: 36px;
+    font-weight: bold;
+    overflow-wrap: anywhere;
+    &:focus {
+      outline: none;
+    }
+  }
+
+  .application__attachment-downloaded-dialog-close {
+    display: flex;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+    &:focus-visible {
+      outline: 2px solid @primary-green-700;
+      outline-offset: 2px;
+    }
+  }
+
+  p,
+  .application__attachment-downloaded-dialog-button {
+    font-size: 18px;
+  }
+
+  .application__attachment-downloaded-dialog-button {
+    .primary-button;
+    width: 100%;
+    max-width: 300px;
+    height: 40px;
+    margin-top: 20px;
+    background: @primary-green-700;
+    color: @white;
+    text-align: center;
+    // Hiirellä painettaessa fokusrengasta ei näytetä, näppäimistökäytössä näytetään.
+    &:focus:not(:focus-visible) {
+      outline: none;
+      box-shadow: none;
+    }
+  }
+
+  @media only screen and (max-width: @desktop-content-width) {
+    margin-top: @total-banner-height-mobile + 20px;
+    width: 92%;
+    border: 2px solid @button-blue;
+    box-shadow: 0 4px 4px rgba(0, 0, 0, 0.6);
+
+    .application__attachment-downloaded-dialog-title {
+      font-size: 26px;
+    }
+
+    p,
+    .application__attachment-downloaded-dialog-button {
+      font-size: 16px;
+    }
+
+    .application__attachment-downloaded-dialog-button {
+      margin-top: 0.5rem;
+    }
+  }
 }
 
 .application__form-attachment-error {
