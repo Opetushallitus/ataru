@@ -1012,6 +1012,12 @@ textarea.application__form-text-area__size-large {
   &:last-child {
     margin-right: 0px;
   }
+  // Fokus siirretään vahvistuspainikkeisiin ohjelmallisesti, joten rengas näytetään
+  // vain näppäimistökäytössä (:focus-visible) eikä hiirellä klikattaessa.
+  &:focus:not(:focus-visible) {
+    outline: none;
+    box-shadow: none;
+  }
   &__confirm {
     background-color: @sg-color-red;
     color: white;
