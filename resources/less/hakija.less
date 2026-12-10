@@ -975,8 +975,14 @@ textarea.application__form-text-area__size-large {
   }
 }
 
+.application__form-attachment-status {
+  display: flex;
+  align-items: center;
+}
+
 .application__form-attachment-check-mark-container {
   flex: inherit;
+  margin-right: 8px;
 }
 
 .application__form-attachment-check-mark {
@@ -1024,54 +1030,138 @@ textarea.application__form-text-area__size-large {
   word-break: break-all;
 }
 
-.application__form-attachment-preview-button {
-  background: none;
-  border: 0;
-  padding: 0;
-  font-family: inherit;
-  color: @button-blue;
-  text-align: left;
-  text-decoration: underline;
-  cursor: pointer;
-  &:focus-visible {
-    .accessible-focus-ring();
+.application__form-attachment-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.application__attachment-action {
+  position: relative;
+  display: inline-flex;
+
+  // Sisäkkäin, jotta hakijan yleinen linkkityyli (body.ataru-app__hakija a) ei
+  // värjää linkkinä toteutettuja kuvakkeita.
+  .application__attachment-action-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: none;
+    color: #2a2a2a;
+    cursor: pointer;
+    &:hover {
+      background-color: @primary-green-100;
+      color: #2a2a2a;
+    }
+    &:focus-visible {
+      .accessible-focus-ring();
+    }
   }
 }
 
-.application__attachment-preview-dialog {
-  max-width: min(32rem, calc(100vw - 2rem));
-  padding: 1.5rem 2rem;
-  border: 2px solid @primary-green-700;
+.application__attachment-action-icon {
+  fill: currentColor;
+}
+
+// Työkaluvihje painikkeen yläpuolella. Alareunan täyte jatkaa hiiren aluetta
+// painikkeesta vihjeeseen, jotta vihjeen päälle voi siirtyä sen katoamatta.
+.application__attachment-action-tooltip {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  z-index: 10;
+  padding-bottom: 8px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  visibility: hidden;
+}
+
+.application__attachment-action-tooltip-text {
+  position: relative;
+  display: block;
+  padding: 6px 12px;
+  border-radius: 4px;
+  background-color: @white;
+  color: @neutral-grey-900;
+  font-size: 16px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  &::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    margin-left: -6px;
+    border: 6px solid transparent;
+    border-top-color: @white;
+  }
+}
+
+@media (hover: hover) {
+  .application__attachment-action:hover .application__attachment-action-tooltip {
+    visibility: visible;
+  }
+}
+
+.application__attachment-action-button:focus-visible + .application__attachment-action-tooltip {
+  visibility: visible;
+}
+
+.application__attachment-action.application__attachment-action--tooltip-hidden .application__attachment-action-tooltip {
+  visibility: hidden;
+}
+
+.application__attachment-downloaded-dialog {
+  width: ~"min(60rem, calc(100vw - 2rem))";
+  padding: 2rem;
+  border: 0;
   border-radius: 3px;
   box-shadow: 0 6px 6px rgba(0, 0, 0, 0.6);
-  font-size: 16px;
+  color: inherit;
+  text-align: center;
   &::backdrop {
-    background-color: rgba(0, 0, 0, 0.4);
+    background-color: @dark-overlay;
   }
 
-  .application__attachment-preview-dialog-title {
-    margin-top: 0;
-    font-size: 20px;
-    word-break: break-all;
+  .application__attachment-downloaded-dialog-title {
+    margin: 0 0 1.5rem;
+    font-size: 36px;
+    overflow-wrap: anywhere;
+    &:focus {
+      outline: none;
+    }
   }
 
-  .application__attachment-preview-dialog-buttons {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
+  p {
+    font-size: 18px;
+  }
+
+  .application__attachment-downloaded-dialog-button {
+    .primary-button;
     margin-top: 1rem;
+    padding: 0.5rem 1.5rem;
+    background: @primary-green-700;
+    color: @white;
+    font-size: 18px;
+    &:hover {
+      background: @primary-green-900;
+    }
   }
 
-  .application__attachment-preview-dialog-button {
-    .secondary-button;
-    padding: 0.4rem 1.2rem;
-    font-size: 16px;
-    text-decoration: none;
-    &--primary {
-      .primary-button;
-      padding: 0.4rem 1.2rem;
+  @media only screen and (max-width: @desktop-content-width) {
+    padding: 1.5rem 1rem;
+
+    .application__attachment-downloaded-dialog-title {
+      font-size: 26px;
+    }
+
+    p,
+    .application__attachment-downloaded-dialog-button {
       font-size: 16px;
-      text-decoration: none;
     }
   }
 }
