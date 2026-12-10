@@ -216,12 +216,16 @@ const addAttachment = async (
   ).toBeVisible()
 }
 
-const openAttachmentPreview = async (page: Page, filename: string) => {
-  await page.getByRole('button', { name: filename, exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: filename })
-  await expect(dialog).toBeVisible()
-  return dialog
-}
+const previewLink = (page: Page) =>
+  page.getByRole('link', {
+    name: 'Esikatsele liite (avautuu uuteen välilehteen)',
+  })
+
+const downloadLink = (page: Page) =>
+  page.getByRole('link', { name: 'Lataa liite' })
+
+const removeButton = (page: Page) =>
+  page.getByRole('button', { name: 'Poista liite' })
 
 const fetchBlob = (page: Page, url: string) =>
   page.evaluate(async (blobUrl) => {
@@ -413,23 +417,20 @@ test.describe('Hakijan hakemuksen muokkaus', () => {
     await page.goto(getHakijanNakymanOsoite(formKey))
 
     await addAttachment(page, 'liite.pdf')
-    const dialog = await openAttachmentPreview(page, 'liite.pdf')
 
-    const openLink = dialog.getByRole('link', {
-      name: 'Avaa (avautuu uuteen välilehteen)',
-    })
-    await expect(openLink).toHaveAttribute('href', /^blob:/)
-    await expect(openLink).toHaveAttribute('target', '_blank')
-    await expect(openLink).toHaveAttribute('rel', 'noopener noreferrer')
+    const preview = previewLink(page)
+    await expect(preview).toHaveAttribute('href', /^blob:/)
+    await expect(preview).toHaveAttribute('target', '_blank')
+    await expect(preview).toHaveAttribute('rel', 'noopener noreferrer')
+    await expect(preview).toHaveAccessibleDescription(/liite\.pdf/)
     const href = requireValue(
-      await openLink.getAttribute('href'),
+      await preview.getAttribute('href'),
       'Missing attachment link'
     )
 
-    const downloadLink = dialog.getByRole('link', { name: 'Lataa' })
-    await expect(downloadLink).toHaveAttribute('href', href)
-    await expect(downloadLink).toHaveAttribute('download', 'liite.pdf')
-    await expect(dialog).toContainText('muista poistaa se käytön jälkeen')
+    const download = downloadLink(page)
+    await expect(download).toHaveAttribute('href', href)
+    await expect(download).toHaveAttribute('download', 'liite.pdf')
 
     // Tyyppi tunnistetaan tiedoston sisällöstä
     expect(await fetchBlob(page, href)).toEqual({
@@ -437,10 +438,70 @@ test.describe('Hakijan hakemuksen muokkaus', () => {
       text: attachmentContent,
     })
 
+    // Latauksen jälkeen muistutetaan poistamaan tiedosto yhteiskäyttöiseltä koneelta
+    const downloadEvent = page.waitForEvent('download')
+    await download.click()
+    expect((await downloadEvent).suggestedFilename()).toBe('liite.pdf')
+    const dialog = page.getByRole('dialog', {
+      name: 'Liite ladattiin onnistuneesti',
+    })
+    await expect(dialog).toBeVisible()
+    await expect(dialog).toHaveAccessibleDescription(
+      'Jos latasit tiedoston yhteiskäyttöiselle tietokoneelle, muista poistaa se käytön jälkeen.'
+    )
+    await expect(
+      dialog.getByRole('heading', { name: 'Liite ladattiin onnistuneesti' })
+    ).toBeFocused()
     await dialog.getByRole('button', { name: 'Sulje' }).click()
     await expect(dialog).toBeHidden()
+  })
 
-    await page.getByRole('button', { name: 'Poista', exact: true }).click()
+  test('liitteen toimintojen selite näytetään työkaluvihjeenä', async () => {
+    const formKey = requireValue(lomakkeenAvain, 'Missing form key')
+    await mockAttachmentUpload(page)
+    await page.goto(getHakijanNakymanOsoite(formKey))
+
+    await addAttachment(page, 'liite.pdf')
+    const tooltip = page
+      .locator('.application__attachment-action-tooltip')
+      .filter({ hasText: 'Esikatsele liite' })
+
+    await expect(tooltip).toBeHidden()
+    await previewLink(page).hover()
+    await expect(tooltip).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(tooltip).toBeHidden()
+
+    await page.mouse.move(0, 0)
+    await downloadLink(page).focus()
+    await page.keyboard.press('Shift+Tab')
+    await expect(previewLink(page)).toBeFocused()
+    await expect(tooltip).toBeVisible()
+  })
+
+  test('liitteen poistoa vahvistettaessa muut toiminnot piilotetaan', async () => {
+    const formKey = requireValue(lomakkeenAvain, 'Missing form key')
+    await mockAttachmentUpload(page)
+    await page.goto(getHakijanNakymanOsoite(formKey))
+
+    await addAttachment(page, 'liite.pdf')
+    const href = requireValue(
+      await downloadLink(page).getAttribute('href'),
+      'Missing attachment link'
+    )
+
+    await removeButton(page).click()
+    const cancel = page.getByRole('button', { name: 'Älä poista' })
+    await expect(cancel).toBeFocused()
+    await expect(previewLink(page)).toHaveCount(0)
+    await expect(downloadLink(page)).toHaveCount(0)
+    await expect(removeButton(page)).toHaveCount(0)
+
+    await cancel.click()
+    await expect(removeButton(page)).toBeFocused()
+    await expect(previewLink(page)).toBeVisible()
+
+    await removeButton(page).click()
     await page.getByRole('button', { name: 'Vahvista poisto' }).click()
     await expect(page.getByText('liite.pdf')).toHaveCount(0)
     // Poistetun liitteen osoite vapautetaan selaimen muistista
@@ -455,14 +516,11 @@ test.describe('Hakijan hakemuksen muokkaus', () => {
     // Tiedostopääte ei ratkaise tyyppiä, vaan tiedoston sisältö
     const content = '<html><body>liite</body></html>'
     await addAttachment(page, 'liite.pdf', content)
-    const dialog = await openAttachmentPreview(page, 'liite.pdf')
 
-    await expect(dialog).toContainText('Tätä tiedostoa ei voi avata selaimessa')
-    await expect(dialog.getByRole('link', { name: /Avaa/ })).toHaveCount(0)
-    const downloadLink = dialog.getByRole('link', { name: 'Lataa' })
-    await expect(downloadLink).toHaveAttribute('download', 'liite.pdf')
+    await expect(previewLink(page)).toHaveCount(0)
+    await expect(downloadLink(page)).toHaveAttribute('download', 'liite.pdf')
     const href = requireValue(
-      await downloadLink.getAttribute('href'),
+      await downloadLink(page).getAttribute('href'),
       'Missing attachment link'
     )
     expect(await fetchBlob(page, href)).toEqual({
@@ -477,12 +535,11 @@ test.describe('Hakijan hakemuksen muokkaus', () => {
     await page.goto(`/hakemus?modify=${secret}`)
 
     await addAttachment(page, 'liite.pdf')
-    const dialog = await openAttachmentPreview(page, 'liite.pdf')
+    await expect(previewLink(page)).toBeVisible()
     const href = requireValue(
-      await dialog.getByRole('link', { name: 'Lataa' }).getAttribute('href'),
+      await downloadLink(page).getAttribute('href'),
       'Missing attachment link'
     )
-    await dialog.getByRole('button', { name: 'Sulje' }).click()
 
     // Liitettä ei ole oikeasti tallennettu, joten myös lähetys simuloidaan
     const submitUrl = '**/hakemus/api/application'
@@ -493,9 +550,8 @@ test.describe('Hakijan hakemuksen muokkaus', () => {
     )
     try {
       await getSubmitButton(page).click()
-      await expect(
-        page.getByRole('button', { name: 'liite.pdf', exact: true })
-      ).toHaveCount(0)
+      await expect(previewLink(page)).toHaveCount(0)
+      await expect(downloadLink(page)).toHaveCount(0)
       // Lähetetyn hakemuksen liitteiden osoitteet vapautetaan selaimen muistista
       await expect(fetchBlob(page, href)).rejects.toThrow()
     } finally {
