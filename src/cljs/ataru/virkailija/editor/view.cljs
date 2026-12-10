@@ -486,9 +486,9 @@
               :required     true
               :disabled     disabled?
               :on-change    #(dispatch [:editor/change-order-id-prefix (.-value (.-target %))])}
-             (map
-               #(list [:option {:value %} %])
-               astu-order-id-prefixes)]]])])]))
+             (for [prefix astu-order-id-prefixes]
+               ^{:key (str "astu-order-id-prefix-" prefix)}
+               [:option {:value prefix} prefix])]]])])]))
 
 (defn- close-form-component
   []
