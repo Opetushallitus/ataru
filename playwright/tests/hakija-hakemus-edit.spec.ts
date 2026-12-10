@@ -493,6 +493,8 @@ test.describe('Hakijan hakemuksen muokkaus', () => {
     await removeButton(page).click()
     const cancel = page.getByRole('button', { name: 'Älä poista' })
     await expect(cancel).toBeFocused()
+    // Hiirellä avattaessa fokusrengasta ei näytetä
+    await expect(cancel).toHaveCSS('box-shadow', 'none')
     await expect(previewLink(page)).toHaveCount(0)
     await expect(downloadLink(page)).toHaveCount(0)
     await expect(removeButton(page)).toHaveCount(0)
@@ -500,6 +502,13 @@ test.describe('Hakijan hakemuksen muokkaus', () => {
     await cancel.click()
     await expect(removeButton(page)).toBeFocused()
     await expect(previewLink(page)).toBeVisible()
+
+    // Näppäimistöllä avattaessa fokusrengas näytetään
+    await page.keyboard.press('Enter')
+    await expect(cancel).toBeFocused()
+    await expect(cancel).not.toHaveCSS('box-shadow', 'none')
+    await page.keyboard.press('Enter')
+    await expect(removeButton(page)).toBeFocused()
 
     await removeButton(page).click()
     await page.getByRole('button', { name: 'Vahvista poisto' }).click()
