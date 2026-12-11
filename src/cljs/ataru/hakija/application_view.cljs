@@ -525,31 +525,36 @@
                                    (.removeEventListener el "close" close-ht-notification-modal)
                                    (when (.-open el) (.close el))))
        :reagent-render
-       (fn [{:keys [header main-text button-text on-click]} lang]
+       (fn [{:keys [header main-text button-text on-click cancel-text]} lang]
          [:dialog.application__ht-notification-dialog
           {:ref              #(reset! dialog %)
            :aria-labelledby  "ht-notification-title"
            :aria-describedby (when (not-empty main-text) "ht-notification-main-text")}
-          [:div.application__ht-notification-top-container
-           [:h2.application__ht-notification-title
-            {:id        "ht-notification-title"
-             :ref       #(reset! title %)
-             :tab-index -1}
-            header]
-           [:button.application__ht-notification-close
-            {:type       "button"
-             :on-click   close-ht-notification-modal
-             :aria-label (translations/get-hakija-translation :close lang)
-             :title      (translations/get-hakija-translation :close lang)}
-            [:i.material-icons-outlined {:aria-hidden "true"} "close"]]]
+          [:h2.application__ht-notification-title
+           {:id        "ht-notification-title"
+            :ref       #(reset! title %)
+            :tab-index -1}
+           header]
+          [:button.application__ht-notification-close
+           {:type       "button"
+            :on-click   close-ht-notification-modal
+            :aria-label (translations/get-hakija-translation :close lang)
+            :title      (translations/get-hakija-translation :close lang)}
+           [:i.material-icons-outlined {:aria-hidden "true"} "close"]]
           (when (not-empty main-text)
             [:p.application__ht-notification-main-text
              {:id "ht-notification-main-text"}
              main-text])
-          [:button.application__ht-notification-button.application__ht-notification-button--enabled
-           {:type     "button"
-            :on-click on-click}
-           button-text]])})))
+          [:div.application__ht-notification-buttons
+           (when (not-empty cancel-text)
+             [:button.application__ht-notification-button.application__ht-notification-button--secondary
+              {:type     "button"
+               :on-click close-ht-notification-modal}
+              cancel-text])
+           [:button.application__ht-notification-button.application__ht-notification-button--enabled
+            {:type     "button"
+             :on-click on-click}
+            button-text]]])})))
 
 (defn- ht-notification-modal []
   (let [lang   @(subscribe [:application/form-language])

@@ -3139,97 +3139,100 @@ i.arkistoitu {
 
 }
 
+// Opetushallituksen design systemin modaali.
 .application__ht-notification-dialog {
-  margin: 2 * @total-banner-height auto auto;
-  background-color: white;
-  color: inherit;
-  width: 60%;
-  min-width: 300px;
-  max-width: 1000px;
-  border: 3px solid @primary-green-700;
-  padding: 1.5rem 2rem;
-  box-shadow: 0 6px 6px rgba(0,0,0,0.60);
+  width: ~"min(800px, calc(100vw - 2rem))";
+  max-width: none;
+  margin: auto;
+  padding: 24px;
+  border: 0;
+  border-radius: 2px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  background-color: @white;
+  color: @neutral-grey-900;
   text-align: left;
 
-  &[open] {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
   &::backdrop {
-    background-color: @dark-overlay;
+    background-color: rgba(43, 43, 43, 0.8);
   }
 
-  .application__ht-notification-top-container {
+  .application__ht-notification-title {
+    margin: 0;
+    padding-right: 24px;
+    font-size: 34px;
+    font-weight: bold;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+
+    &:focus {
+      outline: none;
+    }
+  }
+
+  .application__ht-notification-close {
+    position: absolute;
+    top: 4px;
+    right: 12px;
     display: flex;
-    flex-direction: row;
-    align-items: flex-start;
-    width: 100%;
-    justify-content: space-between;
-    gap: 1rem;
+    padding: 0;
+    border: none;
+    background: none;
+    color: @neutral-grey-900;
+    cursor: pointer;
 
-    .application__ht-notification-title {
-      font-size: 36px;
-      font-weight: bold;
-      margin: 0.67em 0;
-
-      &:focus {
-        outline: none;
-      }
-    }
-
-    .application__ht-notification-close {
-      display: flex;
-      padding: 0;
-      border: none;
-      background: none;
-      color: inherit;
-      cursor: pointer;
-
-      &:focus-visible {
-        outline: 2px solid @primary-green-700;
-        outline-offset: 2px;
-      }
+    &:focus-visible {
+      .accessible-focus-ring();
     }
   }
 
-  p,
-  .application__ht-notification-button {
-    font-size: 18px;
+  .application__ht-notification-main-text {
+    margin: 22px 0 0;
+    font-size: 16px;
+  }
+
+  .application__ht-notification-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 16px;
+    margin-top: 40px;
   }
 
   .application__ht-notification-button {
-    .primary-button;
-    background: @primary-green-700;
     height: 40px;
-    color: white;
-    text-align: center;
-    width: 100%;
-    max-width: 300px;
-    margin-top: 20px;
+    padding: 0 16px;
+    border: 1px solid @primary-green-700;
+    border-radius: 2px;
+    background-color: @primary-green-700;
+    color: @white;
+    font-family: inherit;
+    font-size: 16px;
+    font-weight: normal;
+    cursor: pointer;
+
+    &:hover {
+      border-color: @primary-green-900;
+      background-color: @primary-green-900;
+    }
+
+    &:focus-visible {
+      .accessible-focus-ring();
+    }
+
+    &--secondary {
+      background-color: @white;
+      color: @primary-green-700;
+
+      &:hover {
+        background-color: @primary-green-50;
+        color: @primary-green-900;
+      }
+    }
   }
 
   @media only screen and (max-width: @desktop-content-width) {
-    margin-top: @total-banner-height-mobile + 20px;
-    width: 92%;
-    border: 2px solid @button-blue;
-    box-shadow: 0 4px 4px rgba(0, 0, 0, 0.60);
-    font-size: 16px;
-
-    .application__ht-notification-top-container {
-      .application__ht-notification-title {
-        font-size: 26px;
-      }
-    }
-
-    p,
-    .application__ht-notification-button {
-      font-size: 16px;
-    }
-
-    .application__ht-notification-button {
-      margin-top: 0.5rem;
+    .application__ht-notification-title {
+      font-size: 26px;
     }
   }
 }

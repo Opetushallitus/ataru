@@ -113,6 +113,7 @@
                                                                                                     (not= @submit-status :submitted))
                                                                                                (translations/get-hakija-translation :ht-logout-confirmation-text @lang))
                                                                                 :button-text (translations/get-hakija-translation :ht-kirjaudu-ulos @lang)
+                                                                                :cancel-text (translations/get-hakija-translation :ht-logout-cancel @lang)
                                                                                 :on-click    (fn [_] (dispatch [:application/redirect-to-logout (name @lang)]))}]))]
     (when (and @logged-in-name @logged-in?)
       [:div.application__logged-in-banner-wrapper

@@ -737,6 +737,9 @@
    :ht-logout-confirmation-edit-text            {:fi "Jos kirjaudut ulos, tallentamattomat muutoksesi menetetään."
                                                  :sv "Om du loggar ut förloras de ändringar som du inte har sparat."
                                                  :en "If you log out, the changes you have not saved will be lost."}
+   :ht-logout-cancel                            {:fi "Peruuta"
+                                                 :sv "Avbryt"
+                                                 :en "Cancel"}
    :ht-kirjaudu-ulos                            {:fi "Kirjaudu ulos"
                                                  :sv "Logga ut"
                                                  :en "Log out"}
