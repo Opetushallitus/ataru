@@ -799,6 +799,19 @@ test.describe('Hakijan hakemuksen muokkaus vahvasti tunnistautuneena', () => {
     await sessionPage.getByRole('button', { name: 'Selvä' }).click()
     await expect(editTimeDialog).toBeHidden()
 
+    // Logging out is confirmed in the same kind of dialog and can be cancelled
+    await sessionPage.locator('.application__logged-in-name-container').click()
+    await sessionPage.getByTestId('tunnistautuminen-button').click()
+    const logoutDialog = sessionPage.getByRole('dialog', {
+      name: 'Haluatko kirjautua ulos?',
+    })
+    await expect(logoutDialog).toBeVisible()
+    await expect(
+      logoutDialog.getByRole('button', { name: 'Kirjaudu ulos' })
+    ).toBeVisible()
+    await logoutDialog.getByRole('button', { name: 'Peruuta' }).click()
+    await expect(logoutDialog).toBeHidden()
+
     // The locked data of the session is shown already before saving
     await expect(sessionPage.getByTestId('home-town-input')).toHaveValue(
       'Helsinki'
