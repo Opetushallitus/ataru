@@ -118,21 +118,29 @@
     (when (and @logged-in-name @logged-in?)
       [:div.application__logged-in-banner-wrapper
        [icons/icon-account]
-       [:div.application__logged-in-name-container
-        {:on-click #(dispatch [:application/toggle-logout-menu])}
+       [:button.application__logged-in-name-container
+        {:type          "button"
+         :aria-expanded (boolean @menu-open?)
+         :aria-controls "application-logout-menu"
+         :on-click      #(dispatch [:application/toggle-logout-menu])}
         @logged-in-name
-        [:div.application__dropdown-toggle
+        [:span.application__dropdown-toggle
+         {:aria-hidden "true"}
          (if @menu-open?
            [icons/icon-arrow-drop-up]
            [icons/icon-arrow-drop-down])]]
+       ; Valikko sijoitetaan nimen alle suhteessa omaan säiliöönsä, jotta se pysyy nimen
+       ; kohdalla myös sivua vieritettäessä (banneri on sticky).
        [:div.application__logout-dropdown-wrapper
         [:div.application__logout-dropdown-content
-         {:class (if @menu-open? :application__logout-dropdown-content-open :application__logout-dropdown-content-closed)}
-         [:div.application__banner-logout-link
-          {:on-click     #(logout-link-fn)
+         {:id    "application-logout-menu"
+          :class (if @menu-open? :application__logout-dropdown-content-open :application__logout-dropdown-content-closed)}
+         [:button.application__banner-logout-link
+          {:type         "button"
+           :on-click     #(logout-link-fn)
            :data-test-id "tunnistautuminen-button"}
           [:i.material-icons
-           {:title (translations/get-hakija-translation :ht-kirjaudu-ulos @lang)} "logout"]
+           {:aria-hidden "true"} "logout"]
           (translations/get-hakija-translation :ht-kirjaudu-ulos @lang)]]]])))
 
 (defn send-button-or-placeholder []
