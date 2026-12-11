@@ -18,13 +18,6 @@ import {
 
 test.describe.configure({ mode: 'serial' })
 
-// Virkailijan istunnon siirto hakemuspalveluun on lipun :virkailija-session-edit takana. Testit ajetaan
-// vain ympäristössä, jossa lippu on päällä; muuten virkailija käyttää salaisuuslinkkiä.
-const virkailijaSessionEditEnabled = async (page: Page): Promise<boolean> => {
-  const response = await page.request.get('/hakemus/')
-  return /"virkailija-session-edit":\s*true/.test(await response.text())
-}
-
 const getSubmitButton = (page: Page) =>
   page.getByTestId('send-application-button')
 
@@ -35,10 +28,6 @@ test.describe('Virkailijan hakemuksen muokkaus istunnolla', () => {
 
   test.beforeAll(async ({ browser }) => {
     page = await browser.newPage()
-    test.skip(
-      !(await virkailijaSessionEditEnabled(page)),
-      'Virkailijan istunnon siirto ei ole käytössä'
-    )
 
     await kirjauduVirkailijanNakymaan(page)
     const lomake = await lisaaLomake(page)
