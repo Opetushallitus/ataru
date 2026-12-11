@@ -7,9 +7,7 @@
     [ataru.db.db :refer [exec exec-conn]]
     [ataru.util.random :as crypto]
     [taoensso.timbre :as log]
-    [yesql.core :refer [defqueries]])
-  (:import (java.nio.charset StandardCharsets)
-           (java.security MessageDigest)))
+    [yesql.core :refer [defqueries]]))
 
 (defqueries "sql/oppija-session-queries.sql")
 
@@ -24,9 +22,7 @@
   "Istuntoavaimen SHA-256-tiiviste heksadesimaaleina. Avain on satunnainen 256-bittinen arvo, joten
    suolaa tai hidasta tiivistettä ei tarvita."
   [key]
-  (let [digest (.digest (MessageDigest/getInstance "SHA-256")
-                        (.getBytes ^String key StandardCharsets/UTF_8))]
-    (apply str (map #(format "%02x" (bit-and % 0xff)) digest))))
+  (crypto/sha256-hex key))
 
 (defn persist-session! [key ticket data user-agent]
   (log/info "Persisting oppija session, auth-type" (:auth-type data))
