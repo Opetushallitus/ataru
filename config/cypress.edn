@@ -56,7 +56,8 @@
                    :send-job-failure-alert-emails       true
                    :features {:schema-validation false
                               :arvosanat true
-                              :hakeminen-tunnistautuneena true}
+                              :hakeminen-tunnistautuneena true
+                              :virkailija-session-edit true}
                    :information-request-reminder-job-hour 9}
  :temp-files      {:filesystem {:base-path "/tmp"}}
  :dev             {:fake-dependencies true}
