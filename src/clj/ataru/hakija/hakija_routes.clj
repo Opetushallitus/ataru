@@ -831,26 +831,6 @@
 
               :else
               (submit-application-with-virkailija-session deps audit-logger request application virkailija-session))))
-    (api/GET "/virkailija/application/:application-key/files/:key" [:as request]
-      :summary "Download a file with the virkailija session"
-      :path-params [application-key :- s/Str
-                    key :- s/Str]
-      :query-params [{rewrite :- s/Bool false}]
-      (let [virkailija-session (read-virkailija-session request (edit-purposes rewrite) application-key)]
-        (cond (nil? virkailija-session)
-              (virkailija-session-unauthorized)
-
-              (not (and (fc/feature-enabled? :attachment-download-allowed)
-                        (virkailija-edit-authorized? deps virkailija-session application-key rewrite)
-                        (hakija-application-service/application-has-attachment? application-key key)))
-              (response/unauthorized {})
-
-              :else
-              (if-let [file (file-store/get-file liiteri-cas-client key)]
-                (-> (:body file)
-                    response/ok
-                    (response/header "Content-Disposition" (:content-disposition file)))
-                (response/not-found {})))))
     (api/GET "/application" {session :session}
       :summary "Get submitted application by secret"
       :query-params [{secret :- s/Str nil}
