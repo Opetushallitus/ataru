@@ -1,5 +1,6 @@
 (ns ataru.hakija.core
   (:require [reagent.dom :as reagent-dom]
+            [reagent.core :as r]
             [re-frame.core :as re-frame]
             [ataru.cljs-util :as cljs-util]
             [ataru.hakija.hakija-ajax :as ajax]
@@ -24,9 +25,21 @@
   (when-let [re-match (re-matches re path)]
     (nth re-match 1)))
 
+(def ^:private oppija-application-path #"/hakemus/auth/application/([^/]+)/?")
+
+(defn- application-key-from-url
+  "Hakemuksen tunniste virheraporttiin: salaisuudella avatessa osoitteen application-key-parametrista,
+   istunnolla avatessa polusta."
+  []
+  (or (-> (.. js/window -location -href)
+          (url/url)
+          (get-in [:query "application-key"]))
+      (path-match (cljs-util/get-path) oppija-application-path)))
+
 (defn- dispatch-form-load
   []
   (let [path              (cljs-util/get-path)
+        oppija-application-key (path-match path oppija-application-path)
         hakukohde-oid     (path-match path #"/hakemus/hakukohde/(.+)/?")
         haku-oid          (path-match path #"/hakemus/haku/(.+)/?")
         form-key          (path-match path #"/hakemus/(.+)/?")
@@ -41,6 +54,10 @@
     (when (and (u/not-blank? demo) (= "true" demo))
       (re-frame/dispatch [:application/set-demo-requested demo-lang]))
     (cond
+      ; Hakemuksen avaus oppijan sessiolla; tarkistettava ennen lomakeavainta, joka vastaisi myös tätä polkua.
+      (u/not-blank? oppija-application-key)
+      (re-frame/dispatch [:application/get-application-by-oppija-session oppija-application-key])
+
       (u/not-blank? hakukohde-oid)
       (re-frame/dispatch [:application/get-latest-form-by-hakukohde hakukohde-oid virkailija-secret])
 
@@ -81,10 +98,14 @@
                                                           (:id form)
                                                           (get-in form [:tarjonta :haku-oid])
                                                           (:selected-language form)
-                                                          (-> (.. js/window -location -href)
-                                                              (url/url)
-                                                              (get-in [:query "application-key"])))))
+                                                          (application-key-from-url))))
   (network-listener)
   (mount-root)
+  ; Sivun kieli-attribuutti seuraa näytettävää kieltä, jotta ruudunlukija lukee sisällön oikealla kielellä.
+  ; Palvelin asettaa sen osoitteen lang-parametrista, mutta esimerkiksi muokattava hakemus näytetään
+  ; lähetyskielellään ja hakija voi vaihtaa lomakkeen kieltä.
+  (r/track! (fn []
+              (when-let [lang @(re-frame/subscribe [:application/selected-language])]
+                (set! (.. js/document -documentElement -lang) (name lang)))))
   (re-frame/dispatch-sync [:application/initialize-db])
   (dispatch-form-load))

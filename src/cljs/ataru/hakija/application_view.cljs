@@ -467,7 +467,8 @@
   (let [lang                       (subscribe [:application/form-language])
         expired?                   (subscribe [:state-query [:oppija-session :expired]])
         session-expires-in-minutes (subscribe [:state-query [:oppija-session :session-expires-in-minutes-warning]])
-        submit-status              (subscribe [:state-query [:application :submit-status]])]
+        submit-status              (subscribe [:state-query [:application :submit-status]])
+        editing?                   (subscribe [:state-query [:application :editing?]])]
     (if (and @expired?
              (not (= :submitted @submit-status)))
       [:div.application__ht-session-expired-overlay
@@ -477,7 +478,10 @@
          "error_outline"]
         [:h1.application__ht-session-expired-title
          (translations/get-hakija-translation :ht-session-expired-header @lang)]
-        [:p.application__ht-session-expired-main-text (translations/get-hakija-translation :ht-session-expired-text @lang)]
+        [:p.application__ht-session-expired-main-text (translations/get-hakija-translation (if @editing?
+                                                                                              :ht-session-expired-edit-text
+                                                                                              :ht-session-expired-text)
+                                                                                            @lang)]
         [:button.application__ht-session-expired-button.application__ht-session-expired-button--enabled
          {:on-click #(dispatch [:application/redirect-to-opintopolku-etusivu (name @lang)])}
          (translations/get-hakija-translation :ht-session-expired @lang)]]]
@@ -490,33 +494,73 @@
             {:title "danger"}
             "error_outline"]
            [:h1 (translations/get-hakija-translation :ht-session-expiring-header @lang)]]
-          [:p.application__ht-session-expires-soon-paragraph (translations/get-hakija-translation :ht-session-expiring-text-variable @lang @session-expires-in-minutes)]
+          [:p.application__ht-session-expires-soon-paragraph (translations/get-hakija-translation (if @editing?
+                                                                                                   :ht-session-expiring-edit-text-variable
+                                                                                                   :ht-session-expiring-text-variable)
+                                                                                                 @lang @session-expires-in-minutes)]
           [:button.application__ht-session-expires-soon-refresh-button
            {:on-click #(dispatch [:application/close-session-expires-warning-dialog])}
            (translations/get-hakija-translation :ht-jatka-palvelun-kayttoa @lang)]]]))))
 
+(defn- close-ht-notification-modal []
+  (dispatch [:application/set-active-notification-modal nil]))
+
+(defn- ht-notification-dialog
+  "Ilmoitus avataan selaimen modaalina dialogina, jolloin taustalla oleva hakemus on poissa käytöstä
+   (näppäimistöllä ja ruudunlukijalla ei pääse sinne), fokus siirtyy dialogiin ja Esc sulkee sen.
+   Fokus siirretään otsikkoon, jolloin ruudunlukija lukee sen ensin eikä painikkeeseen piirry fokuskehystä.
+   Kun ilmoitus poistuu tilasta, dialogi suljetaan ennen poistamista, jotta selain palauttaa fokuksen."
+  [_ _]
+  (let [dialog (atom nil)
+        title  (atom nil)]
+    (r/create-class
+      {:display-name           "ht-notification-dialog"
+       :component-did-mount    (fn []
+                                 (when-let [el @dialog]
+                                   (.addEventListener el "close" close-ht-notification-modal)
+                                   (.showModal el)
+                                   (some-> @title .focus)))
+       :component-will-unmount (fn []
+                                 (when-let [el @dialog]
+                                   (.removeEventListener el "close" close-ht-notification-modal)
+                                   (when (.-open el) (.close el))))
+       :reagent-render
+       (fn [{:keys [header main-text button-text on-click cancel-text]} lang]
+         [:dialog.application__ht-notification-dialog
+          {:ref              #(reset! dialog %)
+           :aria-labelledby  "ht-notification-title"
+           :aria-describedby (when (not-empty main-text) "ht-notification-main-text")}
+          [:h2.application__ht-notification-title
+           {:id        "ht-notification-title"
+            :ref       #(reset! title %)
+            :tab-index -1}
+           header]
+          [:button.application__ht-notification-close
+           {:type       "button"
+            :on-click   close-ht-notification-modal
+            :aria-label (translations/get-hakija-translation :close lang)
+            :title      (translations/get-hakija-translation :close lang)}
+           [:i.material-icons-outlined {:aria-hidden "true"} "close"]]
+          (when (not-empty main-text)
+            [:p.application__ht-notification-main-text
+             {:id "ht-notification-main-text"}
+             main-text])
+          [:div.application__ht-notification-buttons
+           (when (not-empty cancel-text)
+             [:button.application__ht-notification-button.application__ht-notification-button--secondary
+              {:type     "button"
+               :on-click close-ht-notification-modal}
+              cancel-text])
+           [:button.application__ht-notification-button.application__ht-notification-button--enabled
+            {:type     "button"
+             :on-click on-click}
+            button-text]]])})))
+
 (defn- ht-notification-modal []
-  (let [lang (subscribe [:application/form-language])
-        params @(subscribe [:state-query [:application :notification-modal]])
-        {:keys [header main-text button-text on-click]} params]
+  (let [lang   @(subscribe [:application/form-language])
+        params @(subscribe [:state-query [:application :notification-modal]])]
     (when params
-      [:div.application__ht-notification-overlay
-       [:div.application__ht-notification-container
-        [:div.application__ht-notification-top-container
-         [:h1.application__ht-notification-title
-          (when (not-empty header)
-            header)]
-         [:div.application__ht-notification-close
-          [:i.material-icons-outlined
-           {:on-click   #(dispatch [:application/set-active-notification-modal nil])
-            :aria-label (translations/get-hakija-translation :close @lang)
-            :title      (translations/get-hakija-translation :close @lang)}
-           "close"]]]
-        (when (not-empty main-text)
-          [:p.application__ht-notification-main-text main-text])
-        [:button.application__ht-notification-button.application__ht-notification-button--enabled
-         {:on-click on-click}
-         button-text]]])))
+      [ht-notification-dialog params lang])))
 
 (defn- modal-info-element-overlay
   []
