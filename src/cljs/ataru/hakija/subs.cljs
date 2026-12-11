@@ -838,18 +838,13 @@
   (fn [db [_ attachment-key]]
     (let [secret            (get-in db [:application :secret])
           virkailija-secret (get-in db [:application :virkailija-secret])
-          oppija-edit-key   (get-in db [:application :oppija-edit-key])
-          virkailija-session (get-in db [:application :virkailija-session])]
+          oppija-edit-key   (get-in db [:application :oppija-edit-key])]
       (cond (some? secret)
             (str "/hakemus/api/files/" attachment-key "?secret=" secret)
             (some? oppija-edit-key)
             (str "/hakemus/api/files/" attachment-key "?application-key=" oppija-edit-key)
             (some? virkailija-secret)
-            (str "/hakemus/api/files/" attachment-key "?virkailija-secret=" virkailija-secret)
-            (some? (:application-key virkailija-session))
-            (str "/hakemus/api/virkailija/application/" (js/encodeURIComponent (:application-key virkailija-session))
-                 "/files/" attachment-key
-                 (when (:rewrite? virkailija-session) "?rewrite=true"))))))
+            (str "/hakemus/api/files/" attachment-key "?virkailija-secret=" virkailija-secret)))))
 
 (re-frame/reg-sub
   :application/virkailija-secret
