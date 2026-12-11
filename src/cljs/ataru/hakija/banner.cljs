@@ -51,18 +51,18 @@
 
 (defn sent-indicator []
   (let [submit-status     (subscribe [:state-query [:application :submit-status]])
-        virkailija-secret (subscribe [:state-query [:application :virkailija-secret]])
+        virkailija?       (subscribe [:application/virkailija?])
         demo?             (subscribe [:application/demo?])
         answers           (subscribe [:state-query [:application :answers]])
         lang              (subscribe [:application/form-language])]
     (fn []
-      (match [@submit-status @virkailija-secret]
+      (match [@submit-status @virkailija?]
              [:submitting _]
              [:div.application__sent-indicator
               {:role "alert"}
               (translations/get-hakija-translation :application-sending @lang)]
 
-             [:submitted (_ :guard #(nil? %))]
+             [:submitted false]
              (if @demo?
                [:div.application__sent-indicator.animated.fadeIn
                 {:role "text"}
@@ -101,39 +101,53 @@
         menu-open? (subscribe [:state-query [:oppija-session :logout-menu-open]])
         submit-status (subscribe [:state-query [:application :submit-status]])
         already-applied? (subscribe [:state-query [:application :has-applied]])
+        editing? (subscribe [:state-query [:application :editing?]])
         logout-link-fn (fn []
                          (dispatch [:application/toggle-logout-menu])
                          (dispatch [:application/set-active-notification-modal {:header      (translations/get-hakija-translation :ht-logout-confirmation-header @lang)
-                                                                                :main-text   (when (and
-                                                                                                     (not @already-applied?)
-                                                                                                     (not= @submit-status :submitted))
+                                                                                :main-text   (cond
+                                                                                               (and @editing? (not= @submit-status :submitted))
+                                                                                               (translations/get-hakija-translation :ht-logout-confirmation-edit-text @lang)
+
+                                                                                               (and (not @already-applied?)
+                                                                                                    (not= @submit-status :submitted))
                                                                                                (translations/get-hakija-translation :ht-logout-confirmation-text @lang))
                                                                                 :button-text (translations/get-hakija-translation :ht-kirjaudu-ulos @lang)
+                                                                                :cancel-text (translations/get-hakija-translation :ht-logout-cancel @lang)
                                                                                 :on-click    (fn [_] (dispatch [:application/redirect-to-logout (name @lang)]))}]))]
     (when (and @logged-in-name @logged-in?)
       [:div.application__logged-in-banner-wrapper
        [icons/icon-account]
-       [:div.application__logged-in-name-container
-        {:on-click #(dispatch [:application/toggle-logout-menu])}
+       [:button.application__logged-in-name-container
+        {:type          "button"
+         :aria-expanded (boolean @menu-open?)
+         :aria-controls "application-logout-menu"
+         :on-click      #(dispatch [:application/toggle-logout-menu])}
         @logged-in-name
-        [:div.application__dropdown-toggle
+        [:span.application__dropdown-toggle
+         {:aria-hidden "true"}
          (if @menu-open?
            [icons/icon-arrow-drop-up]
            [icons/icon-arrow-drop-down])]]
+       ; Valikko sijoitetaan nimen alle suhteessa omaan säiliöönsä, jotta se pysyy nimen
+       ; kohdalla myös sivua vieritettäessä (banneri on sticky).
        [:div.application__logout-dropdown-wrapper
         [:div.application__logout-dropdown-content
-         {:class (if @menu-open? :application__logout-dropdown-content-open :application__logout-dropdown-content-closed)}
-         [:div.application__banner-logout-link
-          {:on-click     #(logout-link-fn)
+         {:id    "application-logout-menu"
+          :class (if @menu-open? :application__logout-dropdown-content-open :application__logout-dropdown-content-closed)}
+         [:button.application__banner-logout-link
+          {:type         "button"
+           :on-click     #(logout-link-fn)
            :data-test-id "tunnistautuminen-button"}
           [:i.material-icons
-           {:title (translations/get-hakija-translation :ht-kirjaudu-ulos @lang)} "logout"]
+           {:aria-hidden "true"} "logout"]
           (translations/get-hakija-translation :ht-kirjaudu-ulos @lang)]]]])))
 
 (defn send-button-or-placeholder []
   (let [submit-status         @(subscribe [:state-query [:application :submit-status]])
         secret                @(subscribe [:state-query [:application :secret]])
-        virkailija-secret     @(subscribe [:state-query [:application :virkailija-secret]])
+        oppija-edit-key       @(subscribe [:state-query [:application :oppija-edit-key]])
+        virkailija-secret     (when @(subscribe [:application/virkailija?]) true)
         transmitting?         @(subscribe [:application/attachments-uploading?])
         editing               @(subscribe [:state-query [:application :editing?]])
         edits?                @(subscribe [:application/edits?])
@@ -164,7 +178,7 @@
                            (dispatch [:application/edit])
                            (dispatch [:application/submit]))
               :data-test-id "send-application-button"}
-             (edit-text editing demo? secret virkailija-secret lang)])))
+             (edit-text editing demo? (or secret oppija-edit-key) virkailija-secret lang)])))
 
 (defn- preview-toggle
   []
@@ -234,7 +248,7 @@
 
 (defn virkailija-fill-ribbon
   []
-  (when (and (some? @(subscribe [:state-query [:application :virkailija-secret]]))
+  (when (and @(subscribe [:application/virkailija?])
              (not @(subscribe [:state-query [:application :editing?]])))
     [:div.application__virkailija-fill-ribbon
      "Testihakemus / Virkailijatäyttö"]))

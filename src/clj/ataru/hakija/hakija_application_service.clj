@@ -8,6 +8,7 @@
     [ataru.cache.cache-service :as cache]
     [ataru.config.core :refer [config]]
     [ataru.config.url-helper :as url-helper]
+    [ataru.constants :as constants]
     [ataru.db.db :as db]
     [ataru.email.application-email-jobs :as application-email]
     [ataru.files.file-store :as file-store]
@@ -20,14 +21,18 @@
     [ataru.log.audit-log :as audit-log]
     [ataru.maksut.maksut-protocol :as maksut-protocol]
     [ataru.person-service.person-integration :as person-integration]
+    [ataru.person-service.person-service :as person-service]
+    [ataru.tarjonta-service.hakuaika :as hakuaika]
     [ataru.tarjonta-service.tarjonta-parser :as tarjonta-parser]
     [ataru.tarjonta-service.tarjonta-protocol :as tarjonta-service]
     [ataru.tutkinto.tutkinto-util :as tutkinto-util]
     [ataru.tutkintojen-tunnustaminen.tutkintojen-tunnustaminen-store :as tutkintojen-tunnustaminen-store]
     [ataru.util :as util]
+    [ataru.util.deadline-util :as deadline-util]
     [ataru.virkailija.authentication.virkailija-edit :as virkailija-edit]
     [cheshire.core :as json]
     [ataru.time :as time]
+    [ataru.time.coerce :as coerce]
     [ataru.time.format :as f]
     [clojure.core.async :as async]
     [clojure.core.match :refer [match]]
@@ -239,6 +244,32 @@
   [field]
   (contains? (:cannot-edit-reasons field) :deadline))
 
+(defn- oppija-session-auth-type [oppija-session]
+  (some-> oppija-session :data :auth-type name))
+
+(defn- oppija-session-field-values
+  "Session lukitut tiedot (esim. nimet ja hetu väestötietojärjestelmästä), joilla hakemuksen
+   vastaukset päivitetään sessiopohjaisessa muokkauksessa. Tiedot päivitetään vain, jos hakemus on
+   alun perin jätetty samalla tunnistautumistavalla kuin millä hakija nyt muokkaa sitä."
+  [latest-application oppija-session]
+  (let [auth-type (oppija-session-auth-type oppija-session)]
+    (when (and (:logged-in oppija-session)
+               (contains? #{constants/auth-type-strong constants/auth-type-eidas} auth-type)
+               (= auth-type (:tunnistautuminen latest-application)))
+      (into {}
+            (keep (fn [[field-key {:keys [value locked]}]]
+                    (when (and locked (not (string/blank? value)))
+                      [(name field-key) value])))
+            (get-in oppija-session [:data :fields])))))
+
+(defn- with-oppija-session-field-values
+  [application field-values]
+  (update application :answers
+          (partial mapv (fn [answer]
+                          (if-let [value (get field-values (:key answer))]
+                            (assoc answer :value value)
+                            answer)))))
+
 (defn- validate-and-store [liiteri-cas-client
                            form-by-id-cache
                            koodisto-cache
@@ -269,12 +300,28 @@
                                          ohjausparametrit-service
                                          (:haku application)))
         hakukohteet                   (get-in tarjonta-info [:tarjonta :hakukohteet])
-        [rewrite? virkailija-secret] (if is-modify?
+        ; virkailija-secret kertoo, toimiiko virkailija: voimassa oleva salaisuus tai virkailijan istunto,
+        ; jonka oikeus hakemukseen on tarkistettu ennen kutsua (:virkailija-session-edit).
+        virkailija-session-edit      (:virkailija-session-edit application)
+        [rewrite? virkailija-secret] (cond
+                                       (some? virkailija-session-edit)
+                                       [(and is-modify? (boolean (:rewrite? virkailija-session-edit)))
+                                        (:oid virkailija-session-edit)]
+
+                                       is-modify?
                                        (if-let [rewrite-secret (valid-virkailija-rewrite-secret application)]
                                          [true rewrite-secret]
                                          [false (valid-virkailija-update-secret application)])
+
+                                       :else
                                        [false (valid-virkailija-create-secret application)])
         latest-application            (application-store/get-latest-version-of-application-for-edit rewrite? application)
+        oppija-edit?                  (and is-modify? (some? (:oppija-edit-key application)))
+        session-field-values          (when oppija-edit?
+                                        (oppija-session-field-values latest-application oppija-session))
+        application                   (cond-> application
+                                        (seq session-field-values)
+                                        (with-oppija-session-field-values session-field-values))
         form-roles                    (cond-> []
                                         (some? virkailija-secret)
                                         (conj :virkailija)
@@ -335,11 +382,19 @@
                                              form)
                                             (assoc :person-oid (:person-oid latest-application)))
                                         application)
+        ; Sessiosta päivitetyt tiedot saavat muuttua, vaikka kenttää ei muuten voi muokata.
+        session-updated-keys          (->> (:answers final-application)
+                                           (keep (fn [{:keys [key value]}]
+                                                   (when (and (contains? session-field-values key)
+                                                              (= value (get session-field-values key)))
+                                                     key)))
+                                           set)
         edited-cannot-edit-questions  (when is-modify?
-                                        (edited-cannot-edit-questions
-                                          final-application
-                                          latest-application
-                                          form))
+                                        (remove session-updated-keys
+                                                (edited-cannot-edit-questions
+                                                  final-application
+                                                  latest-application
+                                                  form)))
         cannot-edit-attachments       (when (not-empty edited-cannot-edit-questions)
                                         (->> (:content form)
                                              util/flatten-form-fields
@@ -352,13 +407,17 @@
                                              (keep (fn [{:keys [id fieldType]}]
                                                      (when-not (= fieldType "attachment")
                                                        id)))))
-        final-application             (if (and is-modify? (not-empty cannot-edit-fields))
-                                        (merge-uneditable-answers-from-previous
-                                          final-application
-                                          latest-application
-                                          form
-                                          cannot-edit-fields)
-                                        final-application)
+        final-application             (cond-> (if (and is-modify? (not-empty cannot-edit-fields))
+                                                (merge-uneditable-answers-from-previous
+                                                  final-application
+                                                  latest-application
+                                                  form
+                                                  cannot-edit-fields)
+                                                final-application)
+                                        ; Hakijalta piilotetut kentät (esim. hetu) palautettiin edellisestä versiosta,
+                                        ; joten ne päivitetään sessiosta vasta tässä.
+                                        (seq session-field-values)
+                                        (with-oppija-session-field-values session-field-values))
         ; halutaan että kahdessa kohtaa (juuressa, answers-osioissa) olevien hakukohteiden järjestys on aina synkassa
         ; koska answer-osion muutokset validoidaan käytetään sitä masterina
         final-answer-hakukohteet      (:value (first (filter #(= (:key %) "hakukohteet") (:answers final-application))))
@@ -371,9 +430,14 @@
         final-application             (if final-answer-hakukohteet
                                         (merge final-application {:hakukohde final-answer-hakukohteet})
                                         (dissoc final-application :hakukohde))
+        ; Muokatessa sessiota vasten validoidaan vain, jos hakemuksen tiedot päivitettiin sessiosta.
+        ; Kansalaisuutta ei validoida muokatessa, koska se ei ole hakijan muokattavissa.
         hakeminen-tunnistautuneena-validation-errors (validator/validate-tunnistautunut-oppija-fields (util/answers-by-key (:answers application))
-                                                                                                      oppija-session
-                                                                                                      (boolean (:maksullinen-kk-haku? haku)))
+                                                                                                      (if is-modify?
+                                                                                                        (when (seq session-field-values) oppija-session)
+                                                                                                        oppija-session)
+                                                                                                      (and (not is-modify?)
+                                                                                                           (boolean (:maksullinen-kk-haku? haku))))
         validation-result             (validator/valid-application?
                                        koodisto-cache
                                        has-applied
@@ -389,13 +453,23 @@
     (when (not-empty cannot-edit-fields)
       (log/warnf "Skipping uneditable updated answers in application %s: %s" (:key latest-application) (str (vec cannot-edit-fields))))
     (when (not-empty hakeminen-tunnistautuneena-validation-errors)
-      (log/error "Error(s) when validating fields from oppija-session" oppija-session ":" (pr-str hakeminen-tunnistautuneena-validation-errors)))
+      (log/error "Error(s) when validating fields from oppija-session, auth-type" (get-in oppija-session [:data :auth-type]) ":" (pr-str hakeminen-tunnistautuneena-validation-errors)))
     (cond
       (and tunnistautunut? (not (:logged-in oppija-session)))
       {:passed? false
        :failures ["No active oppija-session found"]
        :key nil
        :code :oppija-session-not-found}
+
+      ; Sessiolla muokattaessa tallennus hylätään, jos hakemusta on muokattu sen avaamisen jälkeen (esim. toisessa
+      ; välilehdessä). Muuten vanhempi näkymä korvaisi uudemmat muutokset ja poistaisi niiden liitteet.
+      (and (or oppija-edit? (and is-modify? (some? virkailija-session-edit)))
+           (some? (:id application))
+           (not= (:id application) (:id latest-application)))
+      {:passed? false
+       :failures ["Application has been modified after it was opened"]
+       :key  (:key latest-application)
+       :code :application-modified-after-opening}
 
       (not-empty hakeminen-tunnistautuneena-validation-errors)
       {:passed? false
@@ -481,12 +555,22 @@
       (let [store-result (try
                            (assoc (store-and-log final-application applied-hakukohteet form is-modify? session audit-logger harkinnanvaraisuus-process-fn oppija-session)
                              :key (:key latest-application))
+                           ; Tallennus tarkistaa avatun version uudelleen lukittuna, joten samanaikaisista
+                           ; tallennuksista myöhempi hylätään samalla tavalla kuin vanhentuneen näkymän tallennus.
                            (catch clojure.lang.ExceptionInfo e
-                             (if (= :limit-reached (-> e ex-data :cause))
+                             (case (-> e ex-data :cause)
+                               :limit-reached
                                {:passed?  false
                                 :failures ["Selection limit reached"]
                                 :key      (:key latest-application)
                                 :code     :selection-limit-reached}
+
+                               :application-modified-after-opening
+                               {:passed?  false
+                                :failures ["Application has been modified after it was opened"]
+                                :key      (:key latest-application)
+                                :code     :application-modified-after-opening}
+
                                (throw e))))]
         (remove-orphan-attachments-when-stored liiteri-cas-client
                                                final-application
@@ -528,7 +612,8 @@
 
 (defn- start-virkailija-edit-jobs
   [job-runner virkailija-secret application-id application]
-  (virkailija-edit/invalidate-virkailija-update-and-rewrite-secret virkailija-secret)
+  (when virkailija-secret
+    (virkailija-edit/invalidate-virkailija-update-and-rewrite-secret virkailija-secret))
   (if (some? (:person-oid application))
     (kk-application-payment-status-updater-job/start-update-kk-payment-status-for-application-id-job job-runner application-id)
     (start-person-creation-job job-runner application-id))
@@ -621,7 +706,7 @@
    oppija-session
    koski-service
    attachment-deadline-service]
-  (log/info "Application submitted:" application)
+  (log/info "Application submitted:" (dissoc application :answers))
   (let [answers-empty-removed (remove-empty-answers (:answers application))
         application-empty-answers-removed (assoc application :answers answers-empty-removed)
         {:keys [passed? id]
@@ -670,6 +755,7 @@
                        {:new       application-empty-answers-removed
                         :operation audit-log/operation-failed
                         :session   session
+                        :oid       (get-in application-empty-answers-removed [:virkailija-session-edit :oid])
                         :id        {:email (util/extract-email application-empty-answers-removed)}})
         (log/warn "Application failed verification" result)
         result))
@@ -688,8 +774,9 @@
    session
    liiteri-cas-client
    _
-   attachment-deadline-service]
-  (log/info "Application edited:" input-application)
+   attachment-deadline-service
+   oppija-session]
+  (log/info "Application edited:" (dissoc input-application :answers))
   (let [answers-empty-removed (remove-empty-answers (:answers input-application))
         application-empty-answers-removed (assoc input-application :answers answers-empty-removed)
         {:keys [passed? id application key]
@@ -706,11 +793,11 @@
                             application-empty-answers-removed
                             true
                             session
-                            false
-                            {});fixme, miten oppija-sessio toimii muokkauksessa? Ei tällä hetkellä mitenkään?
+                            (some? (:oppija-edit-key application-empty-answers-removed))
+                            oppija-session)
         virkailija-secret (:virkailija-secret application)]
     (if passed?
-      (if virkailija-secret
+      (if (or virkailija-secret (:virkailija-session-edit application))
         (start-virkailija-edit-jobs job-runner
           virkailija-secret
           id
@@ -721,6 +808,8 @@
                        {:new       application-empty-answers-removed
                         :operation audit-log/operation-failed
                         :session   session
+                        :oid       (or (get-in application-empty-answers-removed [:virkailija-session-edit :oid])
+                                       (get-in oppija-session [:data :person-oid]))
                         :id        {:applicationOid key}})
         (log/warn "Application" key "edit failed verification" result)))
     result))
@@ -786,6 +875,69 @@
         :else
         false))
 
+(defn- edit-deadline
+  "Hakemuksen muokkauksen määräaika millisekunteina: hakuajan loppu, jos haettujen hakukohteiden hakuaika on
+   käynnissä, muuten myöhäisin liitteiden tai kenttien määräaika (hakemuskohtainen määräaika tai lomakkeen
+   kentälle asetettu määräaika). Jos sekin on mennyt, palautetaan se, jotta käyttöliittymä tietää, ettei
+   muokkausaikaa ole. Palauttaa nil, jos määräaikaa ei ole, esimerkiksi jatkuvassa haussa, jonka hakuajalla ei
+   ole loppua. Liitteiden määräaika lasketaan samalla lähetysajalla kuin lomakkeen muokattavuus."
+  [attachment-deadline-service tarjonta-service application form field-deadlines]
+  (let [now           (coerce/to-long (time/now))
+        applied-oids  (set (:hakukohde application))
+        hakuajat      (->> (get-in form [:tarjonta :hakukohteet])
+                           (filter #(contains? applied-oids (:oid %)))
+                           (keep :hakuaika))
+        future-max    (fn [millis] (some->> millis (filter #(and (some? %) (> % now))) seq (apply max)))
+        ongoing       (filter :on hakuajat)
+        hakuaika-end  (future-max (map :end ongoing))]
+    (cond
+      (some (comp nil? :end) ongoing)
+      nil
+
+      (some? hakuaika-end)
+      hakuaika-end
+
+      :else
+      (let [haku (some->> (:haku application) (tarjonta-service/get-haku tarjonta-service))]
+        (some->> (concat (->> hakuajat
+                              (map #(attachment-deadline/attachment-deadline-for-hakuaika
+                                      attachment-deadline-service (:submitted application) haku %))
+                              (map #(some-> % coerce/to-long)))
+                         (->> (vals field-deadlines)
+                              (map #(some-> % :deadline coerce/to-long)))
+                         (->> (util/flatten-form-fields (:content form))
+                              (keep deadline-util/custom-deadline)
+                              (map #(coerce/to-long (f/parse deadline-util/deadline-format %)))))
+                 (filter some?)
+                 seq
+                 (apply max))))))
+
+(defn- edit-time
+  "Mihin asti oppija voi muokata hakemusta sessiolla: kirjautumisen päättymiseen tai sitä aiempaan muokkauksen
+   määräaikaan. Aika muotoillaan kielittäin samoin kuin hakuajat.
+   - Määräaika otetaan huomioon vain, jos se on vielä edessä eikä hakemus ole käsittelyssä. Muuten
+     muokattavissa ovat enää kentät, joilla ei ole määräaikaa (esim. lupatiedot), ja rajana on kirjautumisen
+     päättyminen.
+   - Palauttaa nil, jos yhtään kenttää ei voi muokata (esim. hakemusmaksu on erääntynyt)."
+  [deadline session-seconds-left in-processing? editable-fields?]
+  (when editable-fields?
+    (let [now             (coerce/to-long (time/now))
+          session-end     (+ now (* 1000 (long (or session-seconds-left 0))))
+          deadline        (when (and (not in-processing?) (some? deadline) (> deadline now))
+                            deadline)
+          deadline-first? (and (some? deadline) (< deadline session-end))]
+      {:deadline-first? deadline-first?
+       :until           (hakuaika/millis->localized-date-time (if deadline-first? deadline session-end))})))
+
+(defn- editable-fields?
+  "Onko lomakkeella näkyvä kenttä, jota hakija voi muokata."
+  [form]
+  (some #(and (= "formField" (:fieldClass %))
+              (not (:cannot-edit %))
+              (not (:hidden %))
+              (not (get-in % [:params :hidden])))
+        (util/flatten-form-fields (:content form))))
+
 (defn get-latest-application-by-secret
   [form-by-id-cache
    koodisto-cache
@@ -794,45 +946,70 @@
    organization-service
    tarjonta-service
    hakukohderyhma-settings-cache
-   secret
+   secret-or-session
    liiteri-cas-client
    koski-service
    attachment-deadline-service]
-  (let [[actor-role secret] (match [secret]
-                              [{:virkailija s}]
-                              [:virkailija s]
+  (let [[actor-role secret oppija-key session-seconds-left] (match [secret-or-session]
+                                         [{:virkailija s}]
+                                         [:virkailija s nil]
 
-                              [{:hakija s}]
-                              [:hakija s]
+                                         [{:hakija s}]
+                                         [:hakija s nil]
 
-                              :else
-                              [:hakija nil])
-        virkailija-oid-with-rewrite-secret (when (= actor-role :virkailija)
+                                         ; Oppijan sessiopohjainen haku avaimella; omistajuus on tarkistettu ennen kutsua.
+                                         [{:oppija k}]
+                                         [:hakija nil k (:session-seconds-left secret-or-session)]
+
+                                         ; Virkailijan sessiopohjainen haku avaimella; oikeus on tarkistettu ennen kutsua.
+                                         [{:virkailija-session _}]
+                                         [:virkailija nil nil]
+
+                                         :else
+                                         [:hakija nil nil])
+        virkailija-session         (:virkailija-session secret-or-session)
+        virkailija-oid-with-rewrite-secret (when (and (= actor-role :virkailija) (some? secret))
                                              (virkailija-edit/virkailija-oid-with-rewrite-secret secret))
         virkailija-oid-with-update-secret  (when (and (nil? virkailija-oid-with-rewrite-secret)
-                                                      (= actor-role :virkailija))
+                                                      (= actor-role :virkailija)
+                                                      (some? secret))
                                              (virkailija-edit/virkailija-oid-with-update-secret secret))
+        virkailija-rewrite?        (or (some? virkailija-oid-with-rewrite-secret)
+                                       (boolean (:rewrite? virkailija-session)))
         application                (cond
+                                     (some? virkailija-session)
+                                     (cond-> (application-store/get-latest-application-by-key-for-edit (:key virkailija-session))
+                                       (:rewrite? virkailija-session) (dissoc :person-oid))
+
                                      virkailija-oid-with-rewrite-secret
                                      (application-store/get-latest-application-for-virkailija-rewrite-edit secret)
 
                                      virkailija-oid-with-update-secret
                                      (application-store/get-latest-application-for-virkailija-edit secret)
 
+                                     (some? oppija-key)
+                                     (application-store/get-latest-application-by-key-for-edit oppija-key)
+
                                      (and (= actor-role :hakija) (some? secret))
                                      (application-store/get-latest-application-by-secret secret))
         form-roles                 (cond-> [actor-role]
                                      (some? (:person-oid application))
                                      (conj :with-henkilo))
-        secret-expired?            (when (nil? application)
+        secret-expired?            (when (and (nil? application) (some? secret))
                                      (application-store/application-exists-with-secret? secret))
-        virkailija-oid             (or virkailija-oid-with-rewrite-secret virkailija-oid-with-update-secret)
+        virkailija-oid             (or virkailija-oid-with-rewrite-secret
+                                       virkailija-oid-with-update-secret
+                                       (:oid virkailija-session))
         application-in-processing? (util/application-in-processing? (:application-hakukohde-reviews application))
         inactivated?               (is-inactivated? application)
         kk-payment                 (kk-application-payment/get-kk-payment-state application false)
         has-overdue-payment?       (= (get-in kk-payment [:payment :state])
                                       (:overdue kk-application-payment/all-states))
-        lang-override              (when (or secret-expired? inactivated?) (application-store/get-application-language-by-secret secret))
+        lang-override              (cond (and (some? secret) (or secret-expired? inactivated?))
+                                         (application-store/get-application-language-by-secret secret)
+
+                                         inactivated?
+                                         (:lang application))
         field-deadlines            (or (some->> application
                                                 :key
                                                 (attachment-deadline/get-field-deadlines attachment-deadline-service)
@@ -850,7 +1027,7 @@
                                                                       application-in-processing?
                                                                       field-deadlines
                                                                       form-roles
-                                                                      (some? virkailija-oid-with-rewrite-secret)
+                                                                      virkailija-rewrite?
                                                                       has-overdue-payment?
                                                                       attachment-deadline-service
                                                                       (:submitted application))
@@ -895,7 +1072,14 @@
                 :form        form
                 :kk-payment  kk-payment}
                @koski-tutkinnot
-               (assoc :koski-tutkinnot @koski-tutkinnot)))
+               (assoc :koski-tutkinnot @koski-tutkinnot)
+
+               (some? oppija-key)
+               (assoc :edit-time (edit-time (edit-deadline attachment-deadline-service tarjonta-service
+                                                           application form field-deadlines)
+                                            session-seconds-left
+                                            (:cannot-edit-because-in-processing full-application)
+                                            (editable-fields? form)))))
      secret-expired?
      lang-override
      inactivated?
@@ -908,6 +1092,60 @@
                                                                    organization-service ohjausparametrit-service
                                                                    job-runner
                                                                    application-id)))
+
+(defn- oppija-person-oids
+  "Session henkilö-oid ja sen kaikki duplikaatit oppijanumerorekisterissä."
+  [person-service person-oid]
+  (let [{:keys [master-oid linked-oids]} (get (person-service/linked-oids person-service [person-oid]) person-oid)]
+    (-> (set linked-oids)
+        (conj person-oid)
+        (cond-> (some? master-oid) (conj master-oid)))))
+
+(defn application-belongs-to-oppija?
+  "Kertoo, kuuluuko hakemus vahvasti tai eIDAS-tunnistautuneelle oppijalle. Ensisijaisesti hakemuksen
+   henkilö-oidin on oltava session henkilö tai jokin tämän duplikaateista. Jos hakemukselle ei ole vielä
+   luotu henkilöä, verrataan vahvasti tunnistautuneen hetua hakemuksen hetuun ja eIDAS-tunnistautuneen
+   tunnistetta siihen, jolla hakemus on jätetty."
+  [person-service oppija-session application-key]
+  (let [auth-type (oppija-session-auth-type oppija-session)
+        {session-person-oid :person-oid session-eidas-id :eidas-id :as data} (:data oppija-session)
+        session-ssn (get-in data [:fields :ssn :value])
+        owner       (when (and (:logged-in oppija-session)
+                               (not (string/blank? application-key))
+                               (contains? #{constants/auth-type-strong constants/auth-type-eidas} auth-type))
+                      (application-store/get-application-owner-info application-key))]
+    (boolean
+      (when owner
+        (cond (some? (:person-oid owner))
+              (and (some? session-person-oid)
+                   ; Duplikaatit haetaan oppijanumerorekisteristä vain, jos henkilö ei ole suoraan sama.
+                   (or (= session-person-oid (:person-oid owner))
+                       (contains? (oppija-person-oids person-service session-person-oid) (:person-oid owner))))
+
+              (= constants/auth-type-strong auth-type)
+              (and (not (string/blank? session-ssn))
+                   (= (string/upper-case session-ssn) (some-> (:ssn owner) string/upper-case)))
+
+              (= constants/auth-type-eidas auth-type)
+              (and (not (string/blank? session-eidas-id))
+                   (= session-eidas-id (:eidas-id owner)))
+
+              :else
+              false)))))
+
+(defn application-has-attachment?
+  "Kuuluuko liite hakemuksen viimeisimpään versioon."
+  [application-key attachment-key]
+  (boolean
+    (some #(and (= "attachment" (:fieldType %))
+                (some #{attachment-key} (flatten (:value %))))
+          (:answers (application-store/get-latest-application-by-key-for-edit application-key)))))
+
+(defn can-access-attachment-by-oppija-session?
+  "Liitteen saa ladata sessiolla, jos se kuuluu oppijan hakemuksen viimeisimpään versioon."
+  [person-service oppija-session application-key attachment-key]
+  (and (application-belongs-to-oppija? person-service oppija-session application-key)
+       (application-has-attachment? application-key attachment-key)))
 
 (defn can-access-attachment?
   [secret virkailija-secret attachment-key]

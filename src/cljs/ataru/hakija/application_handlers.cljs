@@ -23,7 +23,8 @@
             [ataru.hakija.handlers-util :as handlers-util]
             [ataru.hakija.application :refer [create-initial-answers
                                               create-application-to-submit
-                                              extract-wrapper-sections]]
+                                              extract-wrapper-sections
+                                              virkailija-mode?]]
             [ataru.hakija.application.field-visibility :as field-visibility]
             [ataru.component-data.value-transformers :as value-transformers]
             [cljs-time.core :as c]
@@ -96,6 +97,56 @@
   [check-schema-interceptor]
   get-application-by-hakija-secret)
 
+(defn- get-application-by-oppija-session
+  [{:keys [db]} [_ application-key]]
+  {:db   db
+   :http {:method        :get
+          :url           (str "/hakemus/api/oppija/application/" application-key)
+          :error-handler [:application/handle-get-application-by-oppija-session-error application-key]
+          :handler       [:application/handle-get-application {:oppija-edit-key application-key}]}})
+
+(reg-event-fx
+  :application/get-application-by-oppija-session
+  [check-schema-interceptor]
+  get-application-by-oppija-session)
+
+; Jos sessio on ehtinyt vanhentua, ohjataan uudelleen kirjautumaan saman hakemuksen osoitteen kautta.
+(reg-event-fx
+  :application/handle-get-application-by-oppija-session-error
+  [check-schema-interceptor]
+  (fn [{:keys [db]} [_ application-key response]]
+    (if (= (:status response) 401)
+      (let [lang (or (get-in db [:form :selected-language])
+                     (keyword (:lang (util/extract-query-params))))]
+        (set! (.. js/window -location -href)
+              (str (config/get-public-config [:applicant :service_url])
+                   "/hakemus/auth/application/" application-key
+                   (when lang (str "?lang=" (name lang)))))
+        {:db db})
+      {:db       db
+       :dispatch [:application/default-handle-error response]})))
+
+(defn- with-virkailija
+  "Tallentaa virkailijan tunnisteen: salaisuuden (merkkijono) tai virkailijan istunnon ({:virkailija-session ...})."
+  [db virkailija]
+  (cond (string? virkailija) (assoc-in db [:application :virkailija-secret] virkailija)
+        (map? virkailija)    (assoc-in db [:application :virkailija-session] (:virkailija-session virkailija))
+        :else                db))
+
+(defn- get-application-by-virkailija-session
+  [{:keys [db]} [_ application-key rewrite?]]
+  {:db   db
+   :http {:method  :get
+          :url     (str "/hakemus/api/virkailija/application/" application-key
+                        (when rewrite? "?rewrite=true"))
+          :handler [:application/handle-get-application {:virkailija-session {:application-key application-key
+                                                                               :rewrite?        rewrite?}}]}})
+
+(reg-event-fx
+  :application/get-application-by-virkailija-session
+  [check-schema-interceptor]
+  get-application-by-virkailija-session)
+
 (defn- get-application-by-virkailija-secret
   [{:keys [db]} [_ virkailija-secret]]
   {:db   db
@@ -114,7 +165,7 @@
   (fn [{:keys [db]} [_ form-key virkailija-secret]]
     {:db   (cond-> db
                    (some? virkailija-secret)
-                   (assoc-in [:application :virkailija-secret] virkailija-secret))
+                   (with-virkailija virkailija-secret))
      :http {:method  :get
             :url     (str "/hakemus/api/form/"
                           form-key
@@ -129,7 +180,7 @@
   (fn [{:keys [db]} [_ hakukohde-oid virkailija-secret]]
     {:db   (cond-> (assoc-in db [:application :preselected-hakukohde-oids] [hakukohde-oid])
                    (some? virkailija-secret)
-                   (assoc-in [:application :virkailija-secret] virkailija-secret))
+                   (with-virkailija virkailija-secret))
      :http {:method  :get
             :url     (str "/hakemus/api/hakukohde/"
                           hakukohde-oid
@@ -200,10 +251,17 @@
     (js/console.log "Oppija session refresh failed")
     db))
 
+; Ilmoitusmodaali on selaimen modaalinen dialogi, jonka alle istunnon vanhenemisilmoitukset jäisivät
+; käyttökelvottomiksi, joten se suljetaan, kun istunnosta varoitetaan tai se on vanhentunut.
+(defn- close-notification-modal [db]
+  (assoc-in db [:application :notification-modal] nil))
+
 (reg-event-db
   :application/show-session-expiry-warning-dialog
   (fn [db [_ warning-minutes]]
-    (assoc-in db [:oppija-session :session-expires-in-minutes-warning] warning-minutes)))
+    (-> db
+        (assoc-in [:oppija-session :session-expires-in-minutes-warning] warning-minutes)
+        (close-notification-modal))))
 
 (reg-event-fx
   :application/schedule-extra-poll-after-predicted-expiry-if-needed
@@ -246,10 +304,11 @@
   (fn [{:keys [db]} [_ response]]
     (let [session-data (get-in response [:body])
           logged-in? (:logged-in session-data)]
-      {:db (-> db
-               (assoc-in [:oppija-session :logged-in] logged-in?)
-               (assoc-in [:oppija-session :expired] (not logged-in?))
-               (assoc-in [:oppija-session :last-refresh] (.getTime (js/Date.))))
+      {:db (cond-> (-> db
+                       (assoc-in [:oppija-session :logged-in] logged-in?)
+                       (assoc-in [:oppija-session :expired] (not logged-in?))
+                       (assoc-in [:oppija-session :last-refresh] (.getTime (js/Date.))))
+             (not logged-in?) (close-notification-modal))
        :dispatch-n [[:application/show-session-expiry-warning-dialog-if-needed (:seconds-left session-data)]
                     [:application/schedule-extra-poll-after-predicted-expiry-if-needed (:seconds-left session-data)]
                     (when (not logged-in?) [:application/stop-oppija-session-polling])]})))
@@ -269,7 +328,7 @@
   (fn [{:keys [db]} [_ haku-oid hakukohde-oids virkailija-secret]]
     {:db   (cond-> (assoc-in db [:application :preselected-hakukohde-oids] hakukohde-oids)
                    (some? virkailija-secret)
-                   (assoc-in [:application :virkailija-secret] virkailija-secret))
+                   (with-virkailija virkailija-secret))
      :http {:method  :get
             :url     (str "/hakemus/api/haku/"
                           haku-oid
@@ -295,12 +354,32 @@
   (fn [db _]
     (assoc db :demo-modal-open? false)))
 
+(defn- virkailija-session-submit-url
+  "Virkailijan istunnolla tallennuksen osoite. Istunto kelpaa vain siirron kohteelle, joka on osoitteessa."
+  [{:keys [application-key rewrite? haku-oid form-key]}]
+  (cond (some? application-key)
+        (str "/hakemus/api/virkailija/application/" (js/encodeURIComponent application-key)
+             (when rewrite? "?rewrite=true"))
+
+        (some? haku-oid)
+        (str "/hakemus/api/virkailija/haku/" (js/encodeURIComponent haku-oid) "/application")
+
+        :else
+        (str "/hakemus/api/virkailija/form/" (js/encodeURIComponent form-key) "/application")))
+
 (defn- send-application-with-api
   [db method]
   (when-not (-> db :application :submit-status)
     {:db   (-> db (assoc-in [:application :submit-status] :submitting) (dissoc :error))
      :http {:method        method
-            :url           "/hakemus/api/application"
+            :url           (cond (some? (get-in db [:application :oppija-edit-key]))
+                                 "/hakemus/api/oppija/application"
+
+                                 (some? (get-in db [:application :virkailija-session]))
+                                 (virkailija-session-submit-url (get-in db [:application :virkailija-session]))
+
+                                 :else
+                                 "/hakemus/api/application")
             :post-data     (create-application-to-submit (:application db)
                                                          (:form db)
                                                          (get-in db [:form :selected-language])
@@ -686,8 +765,9 @@
   [check-schema-interceptor]
   (fn [{:keys [db]} _]
     (let [selection-limited (selection-limits db)
-          virkailija-secret (get-in db [:application :virkailija-secret])
+          virkailija? (virkailija-mode? (:application db))
           hakija-secret (get-in db [:application :secret])
+          oppija-edit-key (get-in db [:application :oppija-edit-key])
           form-allows-hakeminen-tunnistautuneena? (get-in db [:form :properties :allow-hakeminen-tunnistautuneena] false)
           demo? (demo/demo? db)]
       (merge
@@ -697,9 +777,12 @@
                       [:application/validate-hakukohteet]
                       [:application/hide-form-sections-with-text-component-visibility-rules]
                       [:application/fetch-koulutustyypit]
+                      (when (some? oppija-edit-key)
+                        [:application/get-oppija-session-for-edit])
                       (when (and
-                              (clojure.string/blank? virkailija-secret)
+                              (not virkailija?)
                               (clojure.string/blank? hakija-secret)
+                              (nil? oppija-edit-key)
                               form-allows-hakeminen-tunnistautuneena?
                               (not demo?)
                               (fc/feature-enabled? :hakeminen-tunnistautuneena))
@@ -711,16 +794,27 @@
 
 (defn- handle-get-application [{:keys [db]}
                                [_
-                                {:keys [secret virkailija-secret]}
+                                {:keys [secret virkailija-secret oppija-edit-key virkailija-session]}
                                 response]]
-  (let [{:keys [application person form koski-tutkinnot]} (:body response)
-        [secret-kwd secret-val]           (if-not (clojure.string/blank? secret)
-                                            [:secret secret]
-                                            [:virkailija-secret virkailija-secret])
-        strongly-authenticated-edit?      (and (= secret-kwd :secret)
+  (let [{:keys [application person form koski-tutkinnot edit-time]} (:body response)
+        [secret-kwd secret-val]           (cond (not (clojure.string/blank? secret))
+                                                [:secret secret]
+
+                                                (some? oppija-edit-key)
+                                                [:oppija-edit-key oppija-edit-key]
+
+                                                (some? virkailija-session)
+                                                [:virkailija-session virkailija-session]
+
+                                                :else
+                                                [:virkailija-secret virkailija-secret])
+        strongly-authenticated-edit?      (and (contains? #{:secret :oppija-edit-key} secret-kwd)
                                                (some? person) 
                                                (= (:tunnistautuminen application) constants/auth-type-strong))]
-    (util/set-query-param "application-key" (:key application))
+    ; Salaisuus poistetaan osoitteesta, joten hakemuksen tunniste lisätään siihen. Istunnolla avatessa
+    ; tunniste on jo polussa.
+    (when (contains? #{:secret :virkailija-secret} secret-kwd)
+      (util/set-query-param "application-key" (:key application)))
     {:db       (-> (if koski-tutkinnot
                      (assoc-in db [:application :koski-tutkinnot] (tutkinto-util/sort-koski-tutkinnot koski-tutkinnot))
                      db)
@@ -731,6 +825,9 @@
                    (assoc-in [:application :hakukohde] (:hakukohde application))
                    (assoc-in [:application :person] person)
                    (assoc-in [:application :cannot-edit-because-in-processing] (:cannot-edit-because-in-processing application))
+                   (assoc-in [:application :edit-time] edit-time)
+                   (assoc-in [:application :tunnistautuminen] (:tunnistautuminen application))
+                   (assoc-in [:application :version-id] (:id application))
                    (assoc-in [:form :selected-language] (or (keyword (:lang application)) :fi))
                    (handle-form (:answers application) (get-in response [:headers "date"]) form)
                    (cond-> strongly-authenticated-edit?
@@ -860,6 +957,82 @@
                       [:application/start-oppija-session-polling])
                     (when (and (:logged-in session-data) tutkinto-fetch-needed)
                       [:application/fetch-tutkinnot (string/join "," requested-koski-levels)])]})))
+
+(defn- edit-time-notification
+  "Kertoo hakijalle, mihin asti hakemusta voi muokata: kirjautuminen on voimassa neljä tuntia, mutta
+   muokkausaika voi päättyä sitä ennen hakuajan tai liitteiden määräajan vuoksi. Palvelin laskee ajan ja
+   muotoilee sen; ilmoitusta ei näytetä, jos palvelin ei palauta aikaa (yhtään kenttää ei voi muokata)."
+  [db]
+  (let [lang                            (get-in db [:form :selected-language] :fi)
+        {:keys [deadline-first? until]} (get-in db [:application :edit-time])]
+    (when (some? until)
+      {:header      (translations/get-hakija-translation :ht-edit-time-header lang)
+       :main-text   (translations/get-hakija-translation (if deadline-first?
+                                                           :ht-edit-time-deadline-text
+                                                           :ht-edit-time-session-text)
+                                                         lang
+                                                         (get until lang (:fi until)))
+       :button-text (translations/get-hakija-translation :ht-edit-time-button lang)
+       :on-click    #(dispatch [:application/set-active-notification-modal nil])})))
+
+(reg-event-fx
+  :application/get-oppija-session-for-edit
+  [check-schema-interceptor]
+  (fn [{:keys [db]} _]
+    {:db   db
+     :http {:method        :get
+            :url           "/hakemus/auth/session"
+            :handler       [:application/handle-oppija-session-fetch-for-edit]
+            :error-handler [:application/handle-ht-error]}}))
+
+(defn- prefill-locked-answers-for-edit
+  "Näyttää muokattavalla hakemuksella session lukitut tiedot väestötietojärjestelmästä, koska palvelin päivittää
+   ne hakemukselle tallennettaessa. Käytännössä tämä näkyy kotikunnassa: nimet, hetu ja syntymäaika näytetään
+   muokattaessa joka tapauksessa henkilön tiedoista eikä vastauksista. Tiedot näytetään vain,
+   jos hakemus on jätetty samalla tunnistautumistavalla kuin millä sitä nyt muokataan, kuten palvelimellakin.
+   Lukitsemattomia tietoja (esim. osoite ja sähköposti) ei esitäytetä, jotta hakijan omat muutokset säilyvät."
+  [db]
+  (let [auth-type (get-in db [:oppija-session :auth-type])]
+    (if (and (get-in db [:oppija-session :logged-in])
+             (contains? #{constants/auth-type-strong constants/auth-type-eidas} auth-type)
+             (= auth-type (get-in db [:application :tunnistautuminen])))
+      (reduce (fn [db [key {:keys [locked value]}]]
+                (if (and locked
+                         (not (string/blank? value))
+                         (contains? (get-in db [:application :answers]) key))
+                  (update-in db [:application :answers key]
+                             #(-> %
+                                  (assoc :value value :valid true :locked true)
+                                  (assoc-in [:values :value] value)
+                                  (assoc-in [:values :valid] true)))
+                  db))
+              db
+              (get-in db [:oppija-session :fields]))
+      db)))
+
+; Sessiopohjaisessa muokkauksessa sessiota seurataan vanhenemisvaroituksia varten. Session lukitut tiedot
+; näytetään hakemuksella, koska palvelin päivittää ne tallennettaessa. Kenttien näkyvyys lasketaan
+; uudelleen, koska osa kentistä näytetään vain tunnistautuneille.
+(reg-event-fx
+  :application/handle-oppija-session-fetch-for-edit
+  [check-schema-interceptor]
+  (fn [{:keys [db]} [_ response]]
+    (let [session-data (:body response)
+          logged-in?   (:logged-in session-data)
+          db           (-> db
+                           (assoc :oppija-session (assoc session-data
+                                                         :session-fetched true
+                                                         :tutkinto-fetch-handled true
+                                                         :expired (not logged-in?)))
+                           (assoc-in [:oppija-session :last-refresh] (.getTime (js/Date.)))
+                           (set-field-visibilities)
+                           (prefill-locked-answers-for-edit))]
+      {:db         (if-let [notification (when logged-in?
+                                           (edit-time-notification db))]
+                     (assoc-in db [:application :notification-modal] notification)
+                     db)
+       :dispatch-n [(when logged-in? [:application/start-oppija-session-polling])
+                    (when logged-in? [:application/show-session-expiry-warning-dialog-if-needed (:seconds-left session-data)])]})))
 
 (reg-event-fx
   :application/fetch-has-applied-for-oppija-session
@@ -1196,7 +1369,7 @@
                             :editing?                     (get-in db [:application :editing?])
                             :group-idx                    question-group-idx
                             :field-idx                    data-idx
-                            :virkailija?                  (contains? (:application db) :virkailija-secret)
+                            :virkailija?                  (virkailija-mode? (:application db))
                             :try-selection                (partial try-selection
                                                                    db
                                                                    form-key
@@ -1333,7 +1506,7 @@
                             :answers-by-key               (get-in db [:application :answers])
                             :field-descriptor             field-descriptor
                             :editing?                     (get-in db [:application :editing?])
-                            :virkailija?                  (contains? (:application db) :virkailija-secret)
+                            :virkailija?                  (virkailija-mode? (:application db))
                             :on-validated                 (fn [[valid? errors]]
                                                             (dispatch [:application/set-multiple-choice-option-valid
                                                                        field-descriptor
@@ -1396,7 +1569,7 @@
      :answers-by-key               (get-in db [:application :answers])
      :field-descriptor             field-descriptor
      :editing?                     (get-in db [:application :editing?])
-     :virkailija?                  (contains? (:application db) :virkailija-secret)
+     :virkailija?                  (virkailija-mode? (:application db))
      :on-validated                 (fn [[valid? errors]]
                                      (dispatch [:application/set-attachment-valid
                                                 field-descriptor

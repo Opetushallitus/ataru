@@ -2,7 +2,6 @@
   (:require [ataru.attachment-deadline.attachment-deadline-service :as attachment-deadline-service]
             [ataru.kk-application-payment.kk-application-payment :as payment]
             [ataru.util :as util]
-            [ataru.log.audit-log :as audit-log]
             [ataru.koodisto.koodisto :as koodisto]
             [ataru.applications.application-store :as store]
             [ataru.background-job.job :as job]
@@ -10,6 +9,7 @@
             [ataru.fixtures.application :as application-fixtures]
             [ataru.fixtures.db.unit-test-db :as db]
             [ataru.forms.form-store :as form-store]
+            [ataru.suoritus.suoritus-service :as suoritus-service]
             [ataru.email.application-email-jobs :as application-email]
             [ataru.hakija.background-jobs.hakija-jobs :as hakija-jobs]
             [ataru.hakija.hakija-form-service :as hakija-form-service]
@@ -24,8 +24,16 @@
             [ataru.time :as t]
             [cheshire.core :as json]
             [ataru.db.db :as ataru-db]
+            [ataru.cas-oppija.cas-oppija-session-store :as oss]
+            [ataru.feature-config :as fc]
+            [ataru.test-utils :as test-utils]
+            [ataru.virkailija.authentication.virkailija-session-handoff :as handoff]
+            [ataru.virkailija.authentication.virkailija-session-handoff-spec :as handoff-spec]
+            [ataru.person-service.person-service :as person-service]
+            [clojure.java.jdbc :as jdbc]
+            [clojure.string :as str]
             [ring.mock.request :as mock]
-            [speclj.core :refer [around before-all should-not before should= should it describe tags]]
+            [speclj.core :refer [around before-all should-not should-be-nil before should= should it describe tags]]
             [yesql.core :as sql]
             [ataru.fixtures.form :as form-fixtures]
             [ataru.ohjausparametrit.ohjausparametrit-service :as ohjausparametrit-service]
@@ -57,6 +65,9 @@
                                                           (assoc :hakukohde [ "1.2.246.562.20.49028196524" "1.2.246.562.20.49028196523"])
                                                           (assoc-in [:answers 17 :value] [ "1.2.246.562.20.49028196524" "1.2.246.562.20.49028196523"])))
 
+(def ^:private audit-log-capture (test-utils/new-capturing-audit-logger))
+(def ^:private audit-entries (first audit-log-capture))
+
 (def handler
   (let [form-by-id-cache                     (reify cache-service/Cache
                                                (get-from [_ key]
@@ -68,7 +79,7 @@
         organization-service                 (organization-service/new-organization-service)
         ohjausparametrit-service             (ohjausparametrit-service/new-ohjausparametrit-service)
         application-service                  (common-application-service/new-application-service)
-        audit-logger                         (audit-log/new-dummy-audit-logger)
+        audit-logger                         (second audit-log-capture)
         attachment-deadline-service          (attachment-deadline-service/->AttachmentDeadlineService ohjausparametrit-service)
         koodisto-cache                       (reify cache-service/Cache
                                                (get-from [_ _])
@@ -92,6 +103,9 @@
         (assoc :tarjonta-service tarjonta-service)
         (assoc :job-runner (job/new-job-runner hakija-jobs/job-definitions))
         (assoc :organization-service organization-service)
+        ; Opinto-ohjaajan oikeus tarkistetaan lähtökouluista; testihakemuksella niitä ei ole.
+        (assoc :suoritus-service (reify suoritus-service/SuoritusService
+                                   (hakemuksen-lahtokoulut [_ _] [])))
         (assoc :ohjausparametrit-service ohjausparametrit-service)
         (assoc :attachment-deadline-service attachment-deadline-service)
         (assoc :application-service application-service)
@@ -104,6 +118,7 @@
                                              (clear-all [_])))
         (assoc :koodisto-cache koodisto-cache)
         (assoc :audit-logger audit-logger)
+        (assoc :person-service (person-service/->FakePersonService))
         .start
         :routes)))
 
@@ -887,3 +902,526 @@
                                                            </samlp:SessionIndex>
                                                          </samlp:LogoutRequest>"
                                         (should= 404 (:status resp))))))
+
+
+(defn- oppija-request
+  [method path session-key & [body user-agent]]
+  (cond-> (mock/request method path (some-> body json/generate-string))
+    true                (mock/content-type "application/json")
+    true                (mock/header "user-agent" (or user-agent "oppija-browser"))
+    (some? session-key) (mock/header "cookie" (str "oppija-session=" session-key))))
+
+(defn- persist-oppija-session! [session-key auth-type person-oid & [fields eidas-id]]
+  (oss/delete-session-by-key! session-key)
+  (oss/persist-session! session-key (str "ST-" session-key) {:auth-type  auth-type
+                                                             :person-oid person-oid
+                                                             :eidas-id   eidas-id
+                                                             :fields     (or fields {})}
+                        "oppija-browser"))
+
+(defn- set-application-owner! [application-key person-oid tunnistautuminen]
+  (jdbc/with-db-transaction [conn {:datasource (ataru-db/get-datasource :db)}]
+    (jdbc/execute! conn ["UPDATE applications SET person_oid = ?, tunnistautuminen = ?::jsonb WHERE key = ?"
+                         person-oid (json/generate-string tunnistautuminen) application-key])))
+
+(defn- latest-tunnistautuminen [application-key]
+  (jdbc/with-db-transaction [conn {:datasource (ataru-db/get-datasource :db)}]
+    (-> (jdbc/query conn ["SELECT tunnistautuminen FROM applications WHERE key = ? ORDER BY id DESC LIMIT 1"
+                          application-key])
+        first
+        :tunnistautuminen)))
+
+(def ^:private oppija-application-key (atom nil))
+
+(defmacro ^:private with-oppija-route-redefs [& body]
+  `(with-redefs [fc/feature-enabled?                                    (let [feature-enabled?# fc/feature-enabled?]
+                                                                          (fn [feature#]
+                                                                            (or (= :hakeminen-tunnistautuneena feature#)
+                                                                                (feature-enabled?# feature#))))
+                 application-email/start-email-submit-confirmation-job (constantly nil)
+                 application-email/start-email-edit-confirmation-job   (constantly nil)
+                 application-service/remove-orphan-attachments         (fn [~'_ ~'_ ~'_])
+                 hakuaika/hakukohteen-hakuaika                         hakuaika-ongoing
+                 file-store/get-metadata                               (fn [~'_ ~'_] [])
+                 koodisto/all-koodisto-values                          (fn [~'_ uri# ~'_ ~'_]
+                                                                         (case uri#
+                                                                           "maatjavaltiot2" #{"246"}
+                                                                           "kunta" #{"273" "091"}
+                                                                           "sukupuoli" #{"1" "2"}
+                                                                           "kieli" #{"FI" "SV" "EN"}))]
+     ~@body))
+
+(defn- oppija-edit-body
+  "Muokattu hakemus sessiolla tallennettavaksi. Testiaineiston kiinteä :id jätetään pois, koska palvelin hylkää
+   tallennuksen, jos id ei ole hakemuksen viimeisin versio."
+  []
+  (-> application-edited-email
+      (dissoc :id)
+      (assoc :key @oppija-application-key)))
+
+(describe "oppija session application routes"
+  (tags :unit :hakija-routes)
+
+  (around [spec]
+    (with-oppija-route-redefs (spec)))
+
+  (before-all
+    (reset! form (db/init-db-fixture form-fixtures/person-info-form))
+    (with-oppija-route-redefs
+      (let [resp (-> (mock/request :post "/hakemus/api/application"
+                                   (json/generate-string application-fixtures/person-info-form-application))
+                     (mock/content-type "application/json")
+                     handler
+                     parse-body)]
+        (should= 200 (:status resp))
+        (reset! oppija-application-key (:key (get-application-by-id (-> resp :body :id))))))
+    (persist-oppija-session! "oppija-owner" "strong" "1.2.3.4.5.6"
+                             {:ssn        {:value "010101A123N" :locked true}
+                              :first-name {:value "Aku Petteri Vtj" :locked true}})
+    (persist-oppija-session! "oppija-other" "strong" "1.2.3.4.5.7"
+                             {:ssn {:value "020202A0202" :locked true}})
+    (persist-oppija-session! "oppija-weak" "weak" "1.2.3.4.5.6"))
+
+  (before
+    (set-application-owner! @oppija-application-key "1.2.3.4.5.6" {:session {:data {:auth-type "strong"}}}))
+
+  (it "requires an oppija session to get the application"
+    (let [resp (parse-body (handler (oppija-request :get (str "/hakemus/api/oppija/application/" @oppija-application-key) nil)))]
+      (should= 401 (:status resp))))
+
+  (it "gets the application of the logged in oppija"
+    (reset! audit-entries [])
+    (let [resp (parse-body (handler (oppija-request :get (str "/hakemus/api/oppija/application/" @oppija-application-key) "oppija-owner")))]
+      (should= 200 (:status resp))
+      (should= @oppija-application-key (get-in resp [:body :application :key]))
+      (should (some #(= "1.2.3.4.5.6" (get-in % [:user :oid])) @audit-entries))))
+
+  (it "gets the application of a duplicate person of the logged in oppija"
+    (set-application-owner! @oppija-application-key "1.2.3.4.5.62" {})
+    (let [resp (handler (oppija-request :get (str "/hakemus/api/oppija/application/" @oppija-application-key) "oppija-owner"))]
+      (should= 200 (:status resp))))
+
+  (it "gets the application by ssn when the application has no person yet"
+    (set-application-owner! @oppija-application-key nil {})
+    (let [resp (handler (oppija-request :get (str "/hakemus/api/oppija/application/" @oppija-application-key) "oppija-owner"))]
+      (should= 200 (:status resp))))
+
+  (it "does not open the application with the session when authenticated applying is turned off"
+    (with-redefs [fc/feature-enabled? (constantly false)]
+      (should= 404 (:status (handler (oppija-request :get (str "/hakemus/api/oppija/application/" @oppija-application-key) "oppija-owner"))))
+      (should= 404 (:status (handler (oppija-request :get (str "/hakemus/auth/application/" @oppija-application-key) "oppija-owner"))))))
+
+  (it "does not accept the session in another browser"
+    (should= 401 (:status (handler (oppija-request :get (str "/hakemus/api/oppija/application/" @oppija-application-key)
+                                                   "oppija-owner" nil "other-browser")))))
+
+  (it "stores only a hash of the session key"
+    (let [stored-keys (jdbc/with-db-transaction [conn {:datasource (ataru-db/get-datasource :db)}]
+                        (set (map :key (jdbc/query conn ["SELECT key FROM oppija_sessions"]))))]
+      (should-not (contains? stored-keys "oppija-owner"))
+      (should (contains? stored-keys (oss/key-hash "oppija-owner")))))
+
+  (it "does not get the application of another person"
+    (let [resp (handler (oppija-request :get (str "/hakemus/api/oppija/application/" @oppija-application-key) "oppija-other"))]
+      (should= 404 (:status resp))))
+
+  (it "does not get the application with weak authentication"
+    (let [resp (handler (oppija-request :get (str "/hakemus/api/oppija/application/" @oppija-application-key) "oppija-weak"))]
+      (should= 404 (:status resp))))
+
+  (it "does not edit the application of another person"
+    (let [resp (handler (oppija-request :put "/hakemus/api/oppija/application" "oppija-other"
+                                        (oppija-edit-body)))]
+      (should= 404 (:status resp))))
+
+  (it "edits the application, refreshes the locked fields from the session and stores the authentication of the version"
+    (reset! audit-entries [])
+    (let [resp (parse-body (handler (oppija-request :put "/hakemus/api/oppija/application" "oppija-owner"
+                                                    (oppija-edit-body))))
+          application (get-application-by-id (-> resp :body :id))]
+      (should= 200 (:status resp))
+      (should= @oppija-application-key (:key application))
+      (should= "edited@foo.com" (get-answer application "email"))
+      (should= "Aku Petteri Vtj" (get-answer application "first-name"))
+      (should (some #(= "1.2.3.4.5.6" (get-in % [:user :oid])) @audit-entries))
+      (should= "strong" (get-in (latest-tunnistautuminen @oppija-application-key) [:session :data :auth-type]))
+      (should-not (contains? (get-in (latest-tunnistautuminen @oppija-application-key) [:session :data]) :user-agent))))
+
+  (it "refreshes a field hidden from the applicant from the session"
+    (persist-oppija-session! "oppija-owner-new-ssn" "strong" "1.2.3.4.5.6"
+                             {:ssn        {:value "020202A0202" :locked true}
+                              :first-name {:value (->> (store/get-latest-application-by-key @oppija-application-key)
+                                                       :answers
+                                                       (filter #(= "first-name" (:key %)))
+                                                       first
+                                                       :value)
+                                           :locked true}})
+    (let [resp        (parse-body (handler (oppija-request :put "/hakemus/api/oppija/application" "oppija-owner-new-ssn"
+                                                           (oppija-edit-body))))
+          application (get-application-by-id (-> resp :body :id))]
+      (should= 200 (:status resp))
+      (should= "020202A0202" (get-answer application "ssn"))))
+
+  (it "does not edit the application without a session"
+    (let [resp (parse-body (handler (oppija-request :put "/hakemus/api/oppija/application" nil
+                                                    (oppija-edit-body))))]
+      (should= 401 (:status resp))
+      (should= "oppija-edit-session-not-found" (get-in resp [:body :code]))))
+
+  (it "does not edit the application with the session when authenticated applying is turned off"
+    (with-redefs [fc/feature-enabled? (constantly false)]
+      (should= 404 (:status (handler (oppija-request :put "/hakemus/api/oppija/application" "oppija-owner"
+                                                     (oppija-edit-body)))))))
+
+  (it "does not edit the application with weak authentication"
+    (should= 404 (:status (handler (oppija-request :put "/hakemus/api/oppija/application" "oppija-weak"
+                                                   (oppija-edit-body))))))
+
+  (it "does not save changes made to an application version that is no longer the latest"
+    (let [latest-id (:id (store/get-latest-application-by-key @oppija-application-key))
+          stale     (parse-body (handler (oppija-request :put "/hakemus/api/oppija/application" "oppija-owner"
+                                                         (assoc (oppija-edit-body) :id (dec latest-id)))))]
+      (should= 400 (:status stale))
+      (should= "application-modified-after-opening" (get-in stale [:body :code]))
+      (should= latest-id (:id (store/get-latest-application-by-key @oppija-application-key)))
+      (should= 200 (:status (handler (oppija-request :put "/hakemus/api/oppija/application" "oppija-owner"
+                                                     (assoc (oppija-edit-body) :id latest-id)))))))
+
+  (it "rejects the later of two simultaneous saves as a stale save"
+    (let [latest-id (:id (store/get-latest-application-by-key @oppija-application-key))
+          resp      (with-redefs [store/update-application
+                                  (fn [& _]
+                                    (throw (ex-info "Application has been modified after it was opened"
+                                                    {:cause :application-modified-after-opening})))]
+                      (parse-body (handler (oppija-request :put "/hakemus/api/oppija/application" "oppija-owner"
+                                                           (assoc (oppija-edit-body) :id latest-id)))))]
+      (should= 400 (:status resp))
+      (should= "application-modified-after-opening" (get-in resp [:body :code]))
+      (should= latest-id (:id (store/get-latest-application-by-key @oppija-application-key)))))
+
+  (it "logs a denied access to the application of another person"
+    (reset! audit-entries [])
+    (handler (oppija-request :get (str "/hakemus/api/oppija/application/" @oppija-application-key) "oppija-other"))
+    (should (some #(and (= "1.2.3.4.5.7" (get-in % [:user :oid]))
+                        (= @oppija-application-key (get-in % [:target :applicationOid])))
+                  (test-utils/audit-entries-for audit-entries "epäonnistunut"))))
+
+  (it "responds service unavailable when the owner of the application cannot be checked"
+    (with-redefs [application-service/application-belongs-to-oppija? (fn [& _] (throw (ex-info "ONR down" {})))]
+      (should= 503 (:status (handler (oppija-request :get (str "/hakemus/api/oppija/application/" @oppija-application-key) "oppija-owner"))))
+      (should= 503 (:status (handler (oppija-request :put "/hakemus/api/oppija/application" "oppija-owner"
+                                                     (oppija-edit-body)))))))
+
+  (it "deletes the session by the hash of the session key on logout"
+    (persist-oppija-session! "oppija-logout" "strong" "1.2.3.4.5.6")
+    (let [resp (handler (oppija-request :get "/hakemus/auth/oppija/logout" "oppija-logout"))]
+      (should= 302 (:status resp))
+      (should-not (:logged-in (oss/read-session "oppija-logout" "oppija-browser")))))
+
+  (it "does not refresh the fields from the session when the application was not submitted authenticated"
+    (set-application-owner! @oppija-application-key "1.2.3.4.5.6" {})
+    (persist-oppija-session! "oppija-owner-renamed" "strong" "1.2.3.4.5.6"
+                             {:ssn        {:value "010101A123N" :locked true}
+                              :first-name {:value "Toinen Nimi" :locked true}})
+    (let [first-name  (->> (store/get-latest-application-by-key @oppija-application-key)
+                           :answers
+                           (filter #(= "first-name" (:key %)))
+                           first
+                           :value)
+          body        (-> (oppija-edit-body)
+                          (update :answers (partial mapv #(cond-> %
+                                                            (= "first-name" (:key %))
+                                                            (assoc :value first-name)))))
+          resp        (parse-body (handler (oppija-request :put "/hakemus/api/oppija/application" "oppija-owner-renamed" body)))
+          application (get-application-by-id (-> resp :body :id))]
+      (should= 200 (:status resp))
+      (should= first-name (get-answer application "first-name"))))
+
+  (it "redirects to oppija login when opening the application without a session"
+    (let [resp (handler (oppija-request :get (str "/hakemus/auth/application/" @oppija-application-key) nil))]
+      (should= 302 (:status resp))
+      (should (str/includes? (get-in resp [:headers "Location"])
+                                        (str "/hakemus/auth/oppija?lang=fi&target=")))
+      (should (str/ends-with? (get-in resp [:headers "Location"])
+                                         (str "/hakemus/auth/application/" @oppija-application-key)))))
+
+  (it "renders the application page with a session"
+    (let [resp (handler (oppija-request :get (str "/hakemus/auth/application/" @oppija-application-key) "oppija-owner"))]
+      (should= 200 (:status resp))))
+
+  (it "gets the application by the eIDAS id of the first version when the application has no person yet"
+    (set-application-owner! @oppija-application-key nil {:session {:data {:auth-type "eidas" :eidas-id "FI/SE/eidas-1"}}})
+    (persist-oppija-session! "oppija-eidas" "eidas" "1.2.3.4.5.99" {} "FI/SE/eidas-1")
+    (persist-oppija-session! "oppija-eidas-other" "eidas" "1.2.3.4.5.98" {} "FI/SE/eidas-2")
+    (should= 200 (:status (handler (oppija-request :get (str "/hakemus/api/oppija/application/" @oppija-application-key) "oppija-eidas"))))
+    (should= 404 (:status (handler (oppija-request :get (str "/hakemus/api/oppija/application/" @oppija-application-key) "oppija-eidas-other")))))
+
+  (it "downloads an attachment of the application with the session when downloads are allowed"
+    (let [feature-enabled? fc/feature-enabled?]
+      (with-redefs [fc/feature-enabled?                                    (fn [feature] (or (= :attachment-download-allowed feature)
+                                                                                             (feature-enabled? feature)))
+                    store/get-latest-application-by-key-for-edit           (constantly {:answers [{:key       "liite"
+                                                                                                    :fieldType "attachment"
+                                                                                                    :value     ["attachment-1"]}]})
+                    file-store/get-file                                    (fn [_ _] {:body                "content"
+                                                                                       :content-disposition "attachment; filename=liite.txt"})]
+        (should= 200 (:status (handler (oppija-request :get (str "/hakemus/api/files/attachment-1?application-key=" @oppija-application-key) "oppija-owner"))))
+        (should= 401 (:status (handler (oppija-request :get (str "/hakemus/api/files/attachment-2?application-key=" @oppija-application-key) "oppija-owner"))))
+        (should= 401 (:status (handler (oppija-request :get (str "/hakemus/api/files/attachment-1?application-key=" @oppija-application-key) "oppija-other")))))))
+
+  (it "does not allow downloading attachments when downloads are not allowed"
+    (let [resp (handler (oppija-request :get (str "/hakemus/api/files/some-key?application-key=" @oppija-application-key) "oppija-owner"))]
+      (should= 401 (:status resp)))))
+
+
+(defn- cookie-value [resp cookie-name]
+  (some->> (get-in resp [:headers "Set-Cookie"])
+           (some #(re-find (re-pattern (str "^" cookie-name "=([^;]*)")) %))
+           second))
+
+(defn- virkailija-request [method path {:keys [binding session user-agent body]}]
+  (let [cookies (cond-> []
+                  binding (conj (str "virkailija-binding-" (subs (handoff/binding-hash binding) 0 12) "=" binding))
+                  session (conj (str "virkailija-session=" session)))]
+    (cond-> (mock/request method path (some-> body json/generate-string))
+      true             (mock/content-type "application/json")
+      true             (mock/header "user-agent" (or user-agent "test-browser"))
+      (seq cookies)    (mock/header "cookie" (str/join "; " cookies)))))
+
+(defn- application-events [application-key]
+  (jdbc/with-db-transaction [conn {:datasource (ataru-db/get-datasource :db)}]
+    (jdbc/query conn ["SELECT event_type, virkailija_oid, virkailija_organizations FROM application_events
+                       WHERE application_key = ? ORDER BY id" application-key])))
+
+(def ^:private virkailija-application-key (atom nil))
+
+(defn- with-virkailija-session-edit-enabled [f]
+  (let [feature-enabled? fc/feature-enabled?]
+    (with-redefs [fc/feature-enabled? (fn [feature] (or (= :virkailija-session-edit feature)
+                                                        (feature-enabled? feature)))]
+      (f))))
+
+(defn- hakija-session-for!
+  "Hakemuspalvelun istunto virkailijan istunnolle, oletuksena virkailijan testihakemuksen muokkaukseen."
+  [virkailija-session-key & [{:keys [purpose target identity]
+                              :or   {purpose "modify"}}]]
+  (handoff-spec/save-virkailija-session! virkailija-session-key
+                                         {:identity (merge {:oid                      "1.2.246.562.24.00000001213"
+                                                            :ticket                   "ST-1"
+                                                            :user-right-organizations {:edit-applications [{:oid "1.2.246.562.10.1"}]}}
+                                                           identity)})
+  (handoff/create-hakija-session! (handoff/read-virkailija-session virkailija-session-key)
+                                  "test-browser"
+                                  purpose
+                                  (or target @virkailija-application-key)))
+
+(defn- virkailija-edit-body
+  "Muokattu hakemus virkailijan istunnolla tallennettavaksi; testiaineiston kiinteä :id jätetään pois."
+  []
+  (dissoc application-edited-email :id))
+
+(describe "virkailija session handoff routes"
+  (tags :unit :hakija-routes)
+
+  (around [spec]
+    (with-oppija-route-redefs (with-virkailija-session-edit-enabled spec)))
+
+  (before-all
+    (ataru-db/exec :db handoff-spec/yesql-upsert-virkailija<! {:oid        "1.2.246.562.24.00000001213"
+                                                                :first_name "Hemuli"
+                                                                :last_name  "Hemuli?"})
+    (reset! form (db/init-db-fixture form-fixtures/person-info-form))
+    (with-oppija-route-redefs
+      (let [resp (-> (mock/request :post "/hakemus/api/application"
+                                   (json/generate-string application-fixtures/person-info-form-application))
+                     (mock/content-type "application/json")
+                     handler
+                     parse-body)]
+        (reset! virkailija-application-key (:key (get-application-by-id (-> resp :body :id)))))))
+
+  (it "sets a binding cookie and redirects to the virkailija application with its hash"
+    (let [resp           (handler (virkailija-request :get "/hakemus/auth/virkailija/start?purpose=modify&target=key-1" {}))
+          binding        (cookie-value resp "virkailija-binding-[0-9a-f]{12}")]
+      (should= 302 (:status resp))
+      (should (some? binding))
+      (should (str/includes? (get-in resp [:headers "Location"])
+                             (str "lomake-editori/virkailija-handoff?")))
+      (should (str/includes? (get-in resp [:headers "Location"])
+                             (str "binding-hash=" (handoff/binding-hash binding))))))
+
+  (it "exchanges the token for a session only in the browser that has the binding cookie"
+    (handoff-spec/save-virkailija-session! "virkailija-session-1" {})
+    (let [binding (handoff/new-binding-value)
+          token   (handoff/create-handoff-token! {:key "virkailija-session-1" :identity {:oid "1.2.246.562.24.00000001213"}}
+                                                 "modify" @virkailija-application-key (handoff/binding-hash binding))
+          resp    (handler (virkailija-request :get (str "/hakemus/auth/virkailija?token=" token) {:binding binding}))]
+      (should= 302 (:status resp))
+      (should= (str "/hakemus/virkailija/application/" @virkailija-application-key)
+               (get-in resp [:headers "Location"]))
+      (should (some? (handoff/virkailija-session-for-hakija-session (cookie-value resp "virkailija-session")
+                                                                    "test-browser" ["modify"] @virkailija-application-key)))
+      (let [session-cookie (some #(when (str/starts-with? % "virkailija-session=") %) (get-in resp [:headers "Set-Cookie"]))]
+        (should (str/includes? session-cookie (str "Path=/hakemus/api/virkailija/application/" @virkailija-application-key)))
+        (should (str/includes? session-cookie "SameSite=Strict"))
+        (should (str/includes? session-cookie "HttpOnly")))))
+
+  (it "stores only a hash of the session key and accepts the session only for its purpose, target and browser"
+    (let [session-key (hakija-session-for! "virkailija-session-9")
+          stored-keys (jdbc/with-db-transaction [conn {:datasource (ataru-db/get-datasource :db)}]
+                        (set (map :key_hash (jdbc/query conn ["SELECT key_hash FROM hakija_virkailija_sessions"]))))]
+      (should-not (contains? stored-keys session-key))
+      (should (contains? stored-keys (handoff/binding-hash session-key)))
+      (should (some? (handoff/virkailija-session-for-hakija-session session-key "test-browser" ["modify"] @virkailija-application-key)))
+      (should-be-nil (handoff/virkailija-session-for-hakija-session session-key "other-browser" ["modify"] @virkailija-application-key))
+      (should-be-nil (handoff/virkailija-session-for-hakija-session session-key "test-browser" ["rewrite"] @virkailija-application-key))
+      (should-be-nil (handoff/virkailija-session-for-hakija-session session-key "test-browser" ["modify"] "1.2.246.562.11.00000000000000000001"))
+      (with-redefs [handoff/authorized? (constantly true)]
+        (should= 401 (:status (handler (virkailija-request :get "/hakemus/api/virkailija/application/1.2.246.562.11.00000000000000000001"
+                                                           {:session session-key}))))
+        (should= 401 (:status (handler (virkailija-request :get (str "/hakemus/api/virkailija/application/" @virkailija-application-key "?rewrite=true")
+                                                           {:session session-key}))))
+        (should= 401 (:status (handler (virkailija-request :get (str "/hakemus/api/virkailija/application/" @virkailija-application-key)
+                                                           {:session session-key :user-agent "other-browser"})))))))
+
+  (it "rejects the token without the binding cookie and does not accept it again"
+    (handoff-spec/save-virkailija-session! "virkailija-session-2" {})
+    (let [binding (handoff/new-binding-value)
+          token   (handoff/create-handoff-token! {:key "virkailija-session-2" :identity {:oid "1.2.246.562.24.00000001213"}}
+                                                 "modify" @virkailija-application-key (handoff/binding-hash binding))]
+      (should= 403 (:status (handler (virkailija-request :get (str "/hakemus/auth/virkailija?token=" token)
+                                                         {:binding (handoff/new-binding-value)}))))
+      (should= 403 (:status (handler (virkailija-request :get (str "/hakemus/auth/virkailija?token=" token)
+                                                         {:binding binding}))))))
+
+  (it "rejects the token in another browser than the one of the virkailija session"
+    (handoff-spec/save-virkailija-session! "virkailija-session-3" {})
+    (let [binding (handoff/new-binding-value)
+          token   (handoff/create-handoff-token! {:key "virkailija-session-3" :identity {:oid "1.2.246.562.24.00000001213"}}
+                                                 "modify" @virkailija-application-key (handoff/binding-hash binding))]
+      (should= 403 (:status (handler (virkailija-request :get (str "/hakemus/auth/virkailija?token=" token)
+                                                         {:binding binding :user-agent "other-browser"}))))))
+
+  (it "rejects the token when neither the request nor the virkailija session has a browser"
+    (handoff-spec/save-virkailija-session! "virkailija-session-no-browser" {:user-agent nil})
+    (let [binding (handoff/new-binding-value)
+          token   (handoff/create-handoff-token! {:key "virkailija-session-no-browser" :identity {:oid "1.2.246.562.24.00000001213"}}
+                                                 "modify" @virkailija-application-key (handoff/binding-hash binding))]
+      (should= 403 (:status (handler (update (virkailija-request :get (str "/hakemus/auth/virkailija?token=" token)
+                                                                 {:binding binding})
+                                             :headers dissoc "user-agent"))))))
+
+  (it "gets the application with the session when the virkailija has the right to edit it"
+    (let [session-key (hakija-session-for! "virkailija-session-4")]
+      (reset! audit-entries [])
+      (with-redefs [handoff/authorized? (constantly true)]
+        (let [resp (parse-body (handler (virkailija-request :get (str "/hakemus/api/virkailija/application/" @virkailija-application-key)
+                                                            {:session session-key})))]
+          (should= 200 (:status resp))
+          (should= @virkailija-application-key (get-in resp [:body :application :key]))
+          (should (some #(= "1.2.246.562.24.00000001213" (get-in % [:user :oid])) @audit-entries))))
+      (with-redefs [handoff/authorized? (constantly false)]
+        (should= 403 (:status (handler (virkailija-request :get (str "/hakemus/api/virkailija/application/" @virkailija-application-key)
+                                                           {:session session-key})))))))
+
+  (it "rejects the session after the virkailija has logged out"
+    (let [session-key (hakija-session-for! "virkailija-session-5")]
+      (handoff-spec/save-virkailija-session! "virkailija-session-5" {:logged-in false})
+      (with-redefs [handoff/authorized? (constantly true)]
+        (should= 401 (:status (handler (virkailija-request :get (str "/hakemus/api/virkailija/application/" @virkailija-application-key)
+                                                           {:session session-key})))))))
+
+  (it "rejects the session when the virkailija session handoff is turned off"
+    (let [session-key (hakija-session-for! "virkailija-session-8")]
+      (with-redefs [handoff/authorized?    (constantly true)
+                    fc/feature-enabled?    (constantly false)]
+        (should= 401 (:status (handler (virkailija-request :get (str "/hakemus/api/virkailija/application/" @virkailija-application-key)
+                                                           {:session session-key})))))))
+
+  (it "edits the application with the session and records the virkailija and organizations in the event"
+    (let [session-key (hakija-session-for! "virkailija-session-6")]
+      (with-redefs [handoff/authorized? (constantly true)]
+        (let [resp (parse-body (handler (virkailija-request :put (str "/hakemus/api/virkailija/application/" @virkailija-application-key)
+                                                            {:session session-key
+                                                             :body    (virkailija-edit-body)})))]
+          (should= 200 (:status resp))
+          (should= "edited@foo.com" (get-answer (get-application-by-id (-> resp :body :id)) "email"))
+          (should= {:event_type               "updated-by-virkailija"
+                    :virkailija_oid           "1.2.246.562.24.00000001213"
+                    :virkailija_organizations ["1.2.246.562.10.1"]}
+                   (last (application-events @virkailija-application-key)))))))
+
+  (it "creates an application with the session"
+    (reset! audit-entries [])
+    (let [form-key    (:key (form-store/fetch-by-id (:form application-fixtures/person-info-form-application)))
+          session-key (hakija-session-for! "virkailija-session-7" {:purpose "create-form" :target form-key})
+          resp        (parse-body (handler (virkailija-request :post (str "/hakemus/api/virkailija/form/" form-key "/application")
+                                                               {:session session-key
+                                                                :body    application-fixtures/person-info-form-application})))
+          key         (:key (get-application-by-id (-> resp :body :id)))]
+      (should= 200 (:status resp))
+      (should= "received-from-virkailija" (:event_type (first (application-events key))))
+      (should (some #(and (= "lisäys" (:operation %))
+                          (= "1.2.246.562.24.00000001213" (get-in % [:user :oid])))
+                    @audit-entries))
+      (should= "1.2.246.562.24.00000001213" (:virkailija_oid (first (application-events key))))))
+
+  (it "does not create an application to another form than the one of the session"
+    (let [session-key (hakija-session-for! "virkailija-session-10" {:purpose "create-form" :target "other-form-key"})]
+      (should= 401 (:status (handler (virkailija-request :post "/hakemus/api/virkailija/form/form-key/application"
+                                                         {:session session-key
+                                                          :body    application-fixtures/person-info-form-application}))))
+      (should= 403 (:status (handler (virkailija-request :post "/hakemus/api/virkailija/form/other-form-key/application"
+                                                         {:session session-key
+                                                          :body    application-fixtures/person-info-form-application}))))))
+
+  (it "checks the right of the virkailija to edit the application in each request"
+    (let [superuser-session (hakija-session-for! "virkailija-session-11" {:identity {:superuser true}})
+          other-session     (hakija-session-for! "virkailija-session-12" {:identity {:user-right-organizations {:edit-applications [{:oid "1.2.246.562.10.999"}]}}})]
+      (should= 200 (:status (handler (virkailija-request :get (str "/hakemus/api/virkailija/application/" @virkailija-application-key)
+                                                         {:session superuser-session}))))
+      (should= 403 (:status (handler (virkailija-request :get (str "/hakemus/api/virkailija/application/" @virkailija-application-key)
+                                                         {:session other-session}))))
+      (should= 403 (:status (handler (virkailija-request :put (str "/hakemus/api/virkailija/application/" @virkailija-application-key)
+                                                         {:session other-session
+                                                          :body    (virkailija-edit-body)}))))))
+
+  (it "rewrites the application only with a session handed off for rewriting and without the person"
+    (let [rewrite-session (hakija-session-for! "virkailija-session-13" {:purpose "rewrite" :identity {:superuser true}})
+          resp            (parse-body (handler (virkailija-request :put (str "/hakemus/api/virkailija/application/" @virkailija-application-key "?rewrite=true")
+                                                                   {:session rewrite-session
+                                                                    :body    (virkailija-edit-body)})))]
+      (should= 200 (:status resp))
+      (should-be-nil (:person-oid (get-application-by-id (-> resp :body :id))))
+      (should= 401 (:status (handler (virkailija-request :put (str "/hakemus/api/virkailija/application/" @virkailija-application-key)
+                                                         {:session rewrite-session
+                                                          :body    (virkailija-edit-body)}))))))
+
+  (it "does not save changes made to an application version that is no longer the latest"
+    (let [session-key (hakija-session-for! "virkailija-session-14")
+          latest-id   (:id (store/get-latest-application-by-key @virkailija-application-key))]
+      (with-redefs [handoff/authorized? (constantly true)]
+        (let [resp (parse-body (handler (virkailija-request :put (str "/hakemus/api/virkailija/application/" @virkailija-application-key)
+                                                            {:session session-key
+                                                             :body    (assoc (virkailija-edit-body) :id (dec latest-id))})))]
+          (should= 400 (:status resp))
+          (should= "application-modified-after-opening" (get-in resp [:body :code]))
+          (should= latest-id (:id (store/get-latest-application-by-key @virkailija-application-key)))))))
+
+  (it "responds not found when the application of the session does not exist"
+    (let [missing-key "1.2.246.562.11.00000000000000999999"
+          session-key (hakija-session-for! "virkailija-session-15" {:target missing-key})]
+      (with-redefs [handoff/authorized? (constantly true)]
+        (should= 404 (:status (handler (virkailija-request :put (str "/hakemus/api/virkailija/application/" missing-key)
+                                                           {:session session-key
+                                                            :body    (virkailija-edit-body)})))))))
+
+  (it "logs a failed handoff in the name of the virkailija of the token"
+    (handoff-spec/save-virkailija-session! "virkailija-session-16" {})
+    (reset! audit-entries [])
+    (let [binding (handoff/new-binding-value)
+          token   (handoff/create-handoff-token! {:key "virkailija-session-16" :identity {:oid "1.2.246.562.24.00000001213"}}
+                                                 "modify" @virkailija-application-key (handoff/binding-hash binding))]
+      (handler (virkailija-request :get (str "/hakemus/auth/virkailija?token=" token)
+                                   {:binding binding :user-agent "other-browser"}))
+      (should (some #(= "1.2.246.562.24.00000001213" (get-in % [:user :oid]))
+                    (test-utils/audit-entries-for audit-entries "epäonnistunut"))))))
