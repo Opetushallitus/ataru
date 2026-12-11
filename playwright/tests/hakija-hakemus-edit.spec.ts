@@ -799,9 +799,38 @@ test.describe('Hakijan hakemuksen muokkaus vahvasti tunnistautuneena', () => {
     await sessionPage.getByRole('button', { name: 'Selvä' }).click()
     await expect(editTimeDialog).toBeHidden()
 
-    // Logging out is confirmed in the same kind of dialog and can be cancelled
-    await sessionPage.locator('.application__logged-in-name-container').click()
-    await sessionPage.getByTestId('tunnistautuminen-button').click()
+    // The logout menu opens below the name also when the page has been scrolled
+    const nameButton = sessionPage.getByRole('button', {
+      name: 'Vahvasti Tunnistautunut',
+    })
+    const logoutMenu = sessionPage.locator('#application-logout-menu')
+    await sessionPage.mouse.wheel(0, 1500)
+    await expect(nameButton).toHaveAttribute('aria-expanded', 'false')
+    await nameButton.click()
+    await expect(nameButton).toHaveAttribute('aria-expanded', 'true')
+    await expect(logoutMenu).toBeInViewport()
+    const nameBox = requireValue(
+      await nameButton.boundingBox(),
+      'Missing name button'
+    )
+    const menuBox = requireValue(
+      await logoutMenu.boundingBox(),
+      'Missing logout menu'
+    )
+    expect(Math.abs(menuBox.y - (nameBox.y + nameBox.height))).toBeLessThan(20)
+    await nameButton.click()
+    await expect(logoutMenu).toBeHidden()
+
+    // Logging out can be started with the keyboard, is confirmed in the same
+    // kind of dialog and can be cancelled
+    await nameButton.focus()
+    await sessionPage.keyboard.press('Enter')
+    await expect(logoutMenu).toBeVisible()
+    await sessionPage.keyboard.press('Tab')
+    await expect(
+      sessionPage.getByTestId('tunnistautuminen-button')
+    ).toBeFocused()
+    await sessionPage.keyboard.press('Enter')
     const logoutDialog = sessionPage.getByRole('dialog', {
       name: 'Haluatko kirjautua ulos?',
     })

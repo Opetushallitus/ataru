@@ -2877,8 +2877,12 @@ i.arkistoitu {
   padding: 15px 10px 0 0;
 
   .application__logged-in-name-container {
-    float: bottom;
     margin-bottom: 10px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
     display: flex;
     text-align: center;
     align-items: center;
@@ -2886,6 +2890,10 @@ i.arkistoitu {
 
     &:hover {
       cursor: pointer;
+    }
+
+    &:focus-visible {
+      .accessible-focus-ring();
     }
 
     @media only screen and (min-width: @desktop-content-width) {
@@ -2924,42 +2932,49 @@ i.arkistoitu {
 }
 
 .application__logout-dropdown-wrapper {
+  position: relative;
   align-items: center;
 
   .application__logout-dropdown-content-closed {
     display: none;
   }
 
+  // Valikko on nimen alla oikeaan reunaan tasattuna. Absoluuttinen sijainti
+  // suhteessa säiliöön pitää sen nimen kohdalla myös sticky-bannerissa.
   .application__logout-dropdown-content-open {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 100;
     box-shadow: 0 2px 1px @grey;
     border: 1px solid black;
     color: @sg-color-green;
-    z-index: 100;
-    position: fixed;
     padding: 12px;
     text-decoration: none;
     background-color: white;
+    white-space: nowrap;
 
     .application__banner-logout-link {
       display: flex;
+      align-items: center;
       justify-content: center;
+      gap: 4px;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
 
-      &:hover {
-        cursor: pointer;
+      &:focus-visible {
+        .accessible-focus-ring();
       }
     }
   }
 
   @media only screen and (max-width: @desktop-content-width) {
     .application__logout-dropdown-content-open {
-      box-shadow: 0 2px 1px @grey;
-      border: 1px solid black;
       display: flex;
-      color: @sg-color-green;
-      z-index: 100;
-      position: fixed;
-      right: 0;
-      text-decoration: none;
       justify-content: flex-start;
     }
   }
