@@ -38,6 +38,12 @@
   [db field-id local-id]
   (path-by-key db field-id :local-id local-id))
 
+(defn path-by-attachment-key
+  "Polku tallennettuun liitteeseen sen avaimella, tai nil, jos liite ei enää ole
+   vastauksessa."
+  [db field-id attachment-key]
+  (path-by-key db field-id :value attachment-key))
+
 (defn question-group-idx-of-path
   "The question group row of an attachment path, or nil for an attachment outside
    any question group."

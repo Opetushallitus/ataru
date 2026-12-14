@@ -1068,6 +1068,11 @@ textarea.application__form-text-area__size-large {
     &:focus-visible {
       .accessible-focus-ring();
     }
+    // Tallennettua liitettä haetaan.
+    &[aria-disabled="true"] {
+      cursor: progress;
+      opacity: 0.5;
+    }
   }
 }
 

@@ -190,6 +190,13 @@
                             "?role=hakija"))
             :handler [:application/handle-form]}}))
 
+(defn- refresh-oppija-session-when-visible
+  "Istunto tarkistetaan aina, kun hakija palaa välilehdelle, jotta esimerkiksi toisessa
+   välilehdessä tehty uloskirjautuminen huomataan heti eikä vasta seuraavalla kyselyllä."
+  []
+  (when (= "visible" (.-visibilityState js/document))
+    (dispatch [:application/oppija-session-login-refresh-if-logged-in])))
+
 (reg-event-fx
   :application/start-oppija-session-polling
   (fn [{:keys [db]} [_]]
@@ -199,6 +206,8 @@
                                (get "oppija-session-polling-interval"))]
       ;Tämä kuuntelija auttaa sellaisiin tilanteisiin, kun selain on syystä tai toisesta ollut unten mailla pidempään.
       (.addEventListener js/window "focus" (fn [] (dispatch [:application/oppija-session-login-refresh-if-late])))
+      ; Sama funktio lisätään kuuntelijaksi vain kerran, vaikka kyselyt käynnistettäisiin uudelleen.
+      (.addEventListener js/document "visibilitychange" refresh-oppija-session-when-visible)
       (if logged-in?
         {:db db
          :interval {:action :start
@@ -237,6 +246,14 @@
         {:db db}))))
 
 (reg-event-fx
+  :application/oppija-session-login-refresh-if-logged-in
+  (fn [{:keys [db]} [_]]
+    (if (get-in db [:oppija-session :logged-in])
+      {:db       (assoc-in db [:oppija-session :last-refresh] (.getTime (js/Date.)))
+       :dispatch [:application/oppija-session-login-refresh]}
+      {:db db})))
+
+(reg-event-fx
   :application/oppija-session-login-refresh
   (fn [{:keys [db]} [_]]
     {:db   db
@@ -251,6 +268,47 @@
   (fn [db _]
     (js/console.log "Oppija session refresh failed")
     db))
+
+(defn- map-attachment-values
+  [f values]
+  (mapv (fn [value]
+          (cond (vector? value) (map-attachment-values f value)
+                (map? value)    (f value)
+                :else           value))
+        values))
+
+(defn- update-attachment-values
+  "Päivittää funktiolla f jokaisen hakemuksen vastauksen arvon, myös kysymysryhmien sisällä."
+  [db f]
+  (update-in db [:application :answers]
+             (fn [answers]
+               (into {}
+                     (map (fn [[id answer]]
+                            [id (cond-> answer
+                                  (vector? (:values answer))
+                                  (update :values (partial map-attachment-values f)))]))
+                     answers))))
+
+(defn- remove-attachment-object-urls
+  "Poistaa liitteiden selainosoitteet hakemukselta."
+  [db]
+  (update-attachment-values db #(dissoc % :object-url :previewable? :fetching?)))
+
+(defn- saved-attachment?
+  "Onko liite tallennettu jo aiemmin. Tällä muokkauskerralla lisätyllä liitteellä on
+   selainpään tunniste."
+  [value]
+  (nil? (:local-id value)))
+
+(defn- saved-attachment-object-urls [db]
+  (->> (get-in db [:application :answers])
+       vals
+       (keep :values)
+       (filter vector?)
+       flatten
+       (filter map?)
+       (filter saved-attachment?)
+       (keep :object-url)))
 
 ; Ilmoitusmodaali on selaimen modaalinen dialogi, jonka alle istunnon vanhenemisilmoitukset jäisivät
 ; käyttökelvottomiksi, joten se suljetaan, kun istunnosta varoitetaan tai se on vanhentunut.
@@ -305,14 +363,18 @@
   (fn [{:keys [db]} [_ response]]
     (let [session-data (get-in response [:body])
           logged-in? (:logged-in session-data)]
-      {:db (cond-> (-> db
-                       (assoc-in [:oppija-session :logged-in] logged-in?)
-                       (assoc-in [:oppija-session :expired] (not logged-in?))
-                       (assoc-in [:oppija-session :last-refresh] (.getTime (js/Date.))))
-             (not logged-in?) (close-notification-modal))
-       :dispatch-n [[:application/show-session-expiry-warning-dialog-if-needed (:seconds-left session-data)]
-                    [:application/schedule-extra-poll-after-predicted-expiry-if-needed (:seconds-left session-data)]
-                    (when (not logged-in?) [:application/stop-oppija-session-polling])]})))
+      ; Istunnon päätyttyä liitteiden kopiot vapautetaan, jotta niitä ei voi enää avata.
+      (cond-> {:db (cond-> (-> db
+                               (assoc-in [:oppija-session :logged-in] logged-in?)
+                               (assoc-in [:oppija-session :expired] (not logged-in?))
+                               (assoc-in [:oppija-session :last-refresh] (.getTime (js/Date.))))
+                     (not logged-in?) (-> close-notification-modal
+                                          remove-attachment-object-urls))
+               :dispatch-n [[:application/show-session-expiry-warning-dialog-if-needed (:seconds-left session-data)]
+                            [:application/schedule-extra-poll-after-predicted-expiry-if-needed (:seconds-left session-data)]
+                            (when (not logged-in?) [:application/stop-oppija-session-polling])]}
+        (not logged-in?)
+        (assoc :revoke-all-attachment-object-urls true)))))
 
 (reg-event-fx
   :application/get-oppija-session
@@ -397,26 +459,6 @@
   (if (demo/demo? db)
     (send-application-demo)
     (send-application-with-api db method)))
-
-(defn- attachment-values-without-object-urls
-  [values]
-  (mapv (fn [value]
-          (cond (vector? value) (attachment-values-without-object-urls value)
-                (map? value)    (dissoc value :object-url :previewable?)
-                :else           value))
-        values))
-
-(defn- remove-attachment-object-urls
-  "Poistaa liitteiden selainosoitteet hakemukselta."
-  [db]
-  (update-in db [:application :answers]
-             (fn [answers]
-               (into {}
-                     (map (fn [[id answer]]
-                            [id (cond-> answer
-                                  (vector? (:values answer))
-                                  (update :values attachment-values-without-object-urls))]))
-                     answers))))
 
 (reg-event-fx
   :application/handle-submit-response
@@ -595,11 +637,15 @@
                                                                    (nil? value)
                                                                    nil
                                                                    :else
-                                                                   {:value    (:key value)
-                                                                    :filename (:filename value)
-                                                                    :size     (:size value)
-                                                                    :status   :ready
-                                                                    :valid    true}))
+                                                                   (cond-> {:value    (:key value)
+                                                                            :filename (:filename value)
+                                                                            :size     (:size value)
+                                                                            :status   :ready
+                                                                            :valid    true}
+                                                                     (some? (:content-type value))
+                                                                     (assoc :content-type (:content-type value))
+                                                                     (some? (:virus-scan-status value))
+                                                                     (assoc :virus-scan-status (:virus-scan-status value)))))
                                                            (:value answer))]
                                           (merge % {:value  (mapv (fn self [value]
                                                                     (cond (vector? value)
@@ -1793,6 +1839,101 @@
   [check-schema-interceptor]
   (fn [{:keys [db]} [_ field-descriptor upload-id]]
     (drop-attachment-upload db field-descriptor upload-id)))
+
+(defn- saved-attachment-path [db field-descriptor attachment-key]
+  (attachment-path/path-by-attachment-key db (keyword (:id field-descriptor)) attachment-key))
+
+(reg-event-fx
+  :application/open-saved-attachment
+  ; Vahvasti tunnistautunut hakija avaa tai lataa aiemmin tallentamansa liitteen. Palvelin
+  ; tarkistaa istunnon ja hakemuksen omistajuuden ja antaa lyhytaikaisen allekirjoitetun
+  ; osoitteen, jolla tiedosto haetaan selaimen muistiin. Toiminto (action) on joko
+  ; {:mode :preview :preview-window <välilehti>} tai {:mode :download :on-downloaded <fn>}.
+  [check-schema-interceptor]
+  (fn [{:keys [db]} [_ field-descriptor attachment-key action]]
+    (let [path            (saved-attachment-path db field-descriptor attachment-key)
+          application-key (get-in db [:application :oppija-edit-key])
+          object-url      (when path (get-in db (conj path :object-url)))]
+      (cond
+        ; Jo haettu kopio avataan suoraan.
+        (some? object-url)
+        {:open-attachment-object-url (assoc action
+                                            :object-url object-url
+                                            :previewable? (get-in db (conj path :previewable?))
+                                            :filename (get-in db (conj path :filename)))}
+
+        (and (some? path)
+               (some? application-key)
+               (not (get-in db (conj path :fetching?))))
+        {:db   (update-in db path #(-> %
+                                       (assoc :fetching? true)
+                                       (dissoc :fetch-failed?)))
+         :http {:method        :get
+                :url           (str "/hakemus/api/files/" (js/encodeURIComponent attachment-key)
+                                    "/signed-download?application-key=" (js/encodeURIComponent application-key))
+                :handler       [:application/handle-saved-attachment-signed-url field-descriptor attachment-key action]
+                :error-handler [:application/handle-saved-attachment-fetch-error field-descriptor attachment-key action]}}
+
+        :else
+        {:close-attachment-preview-window (:preview-window action)}))))
+
+(reg-event-fx
+  :application/handle-saved-attachment-signed-url
+  [check-schema-interceptor]
+  (fn [_ [_ field-descriptor attachment-key action response]]
+    {:fetch-saved-attachment-object-url
+     {:url        (get-in response [:body :url])
+      :on-created [:application/handle-saved-attachment-object-url field-descriptor attachment-key action]
+      :on-failure [:application/handle-saved-attachment-fetch-error field-descriptor attachment-key action nil]}}))
+
+(reg-event-fx
+  :application/handle-saved-attachment-object-url
+  [check-schema-interceptor]
+  (fn [{:keys [db]} [_ field-descriptor attachment-key action object-url previewable?]]
+    (let [path (saved-attachment-path db field-descriptor attachment-key)]
+      ; Liite on voitu poistaa, hakemus lähettää tai istunto on voinut päättyä haun aikana.
+      (if (and (some? path)
+               (get-in db (conj path :fetching?))
+               (not (get-in db [:oppija-session :expired]))
+               (not= :submitted (get-in db [:application :submit-status])))
+        {:db                         (update-in db path #(-> %
+                                                             (dissoc :fetching?)
+                                                             (assoc :object-url object-url
+                                                                    :previewable? previewable?)))
+         :open-attachment-object-url (assoc action
+                                            :object-url object-url
+                                            :previewable? previewable?
+                                            :filename (get-in db (conj path :filename)))}
+        {:revoke-object-urls              [object-url]
+         :close-attachment-preview-window (:preview-window action)}))))
+
+(reg-event-fx
+  :application/handle-saved-attachment-fetch-error
+  ; Istunto tarkistetaan heti, jotta päättynyt istunto näytetään hakijalle.
+  [check-schema-interceptor]
+  (fn [{:keys [db]} [_ field-descriptor attachment-key action _]]
+    (let [path (saved-attachment-path db field-descriptor attachment-key)]
+      {:db                              (cond-> db
+                                          (some? path)
+                                          (update-in path #(-> %
+                                                               (dissoc :fetching?)
+                                                               (assoc :fetch-failed? true))))
+       :close-attachment-preview-window (:preview-window action)
+       :dispatch                        [:application/oppija-session-login-refresh-if-logged-in]})))
+
+(reg-event-fx
+  :application/release-saved-attachment-object-urls
+  ; Hakijan poistuessa sivulta vapautetaan tallennetuista liitteistä haetut kopiot.
+  ; Tällä muokkauskerralla lisätyt liitteet luetaan hakijan omalta koneelta, joten niiden
+  ; esikatselu säilyy, jos hakija palaa sivulle selaimen paluupainikkeella.
+  (fn [{:keys [db]} _]
+    (let [object-urls (saved-attachment-object-urls db)]
+      (if (seq object-urls)
+        {:db                 (update-attachment-values db #(cond-> %
+                                                             (saved-attachment? %)
+                                                             (dissoc :object-url :previewable? :fetching?)))
+         :revoke-object-urls (vec object-urls)}
+        {:db db}))))
 
 (reg-event-fx
   :application/set-attachment-object-url

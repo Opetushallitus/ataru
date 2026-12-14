@@ -22,3 +22,10 @@
   (is (nil? (content-type (ascii "RIFF\u0000\u0000\u0000\u0000WAVE"))))
   (is (nil? (content-type (ascii "%PD"))))
   (is (nil? (content-type []))))
+
+(deftest estimates-previewability-of-saved-attachment-from-its-content-type
+  (is (attachment-preview/previewable-content-type? "application/pdf"))
+  (is (attachment-preview/previewable-content-type? "image/jpeg"))
+  (is (not (attachment-preview/previewable-content-type? "image/svg+xml")))
+  (is (not (attachment-preview/previewable-content-type? "text/html")))
+  (is (not (attachment-preview/previewable-content-type? nil))))
