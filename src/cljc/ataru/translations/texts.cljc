@@ -152,6 +152,9 @@
    :attachment-downloaded-title                 {:fi "Liite ladattiin onnistuneesti"
                                                  :sv "Bilagan har laddats ner"
                                                  :en "Attachment downloaded"}
+   :attachment-open-failed                      {:fi "Liitteen avaaminen epäonnistui. Yritä uudelleen."
+                                                 :sv "Det gick inte att öppna bilagan. Försök igen."
+                                                 :en "Opening the attachment failed. Please try again."}
    :attachment-downloaded-notice                {:fi "Jos latasit tiedoston yhteiskäyttöiselle tietokoneelle, muista poistaa se käytön jälkeen."
                                                  :sv "Om du laddade ner filen till en gemensam dator, kom ihåg att radera den efter användningen."
                                                  :en "If you downloaded the file to a shared computer, remember to delete it afterwards."}
