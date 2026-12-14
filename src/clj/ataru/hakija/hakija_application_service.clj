@@ -1168,22 +1168,13 @@
                 (some #{attachment-key} (flatten (:value %))))
           (:answers (application-store/get-latest-application-by-key-for-edit application-key)))))
 
-(defn can-access-attachment-by-oppija-session?
-  "Liitteen saa ladata sessiolla, jos se kuuluu oppijan hakemuksen viimeisimpään versioon."
-  [person-service oppija-session application-key attachment-key]
-  (and (application-belongs-to-oppija? person-service oppija-session application-key)
-       (application-has-attachment? application-key attachment-key)))
-
-(defn can-access-attachment?
-  [secret virkailija-secret attachment-key]
-  (when-let [application (cond (and (some? virkailija-secret) (virkailija-edit/virkailija-rewrite-secret-valid? virkailija-secret))
-                               (application-store/get-latest-application-for-virkailija-rewrite-edit virkailija-secret)
-
-                               (and (some? virkailija-secret) (virkailija-edit/virkailija-update-secret-valid? virkailija-secret))
-                               (application-store/get-latest-application-for-virkailija-edit virkailija-secret)
-
-                               (some? secret)
-                               (application-store/get-latest-application-by-secret secret))]
-    (some #(and (= "attachment" (:fieldType %))
-                (some #{attachment-key} (flatten (:value %))))
-          (:answers application))))
+(defn downloadable-attachment-metadata
+  "Liitteen metatiedot Liiteristä, jos liite kuuluu hakemuksen viimeisimpään versioon ja sen voi antaa
+   ladattavaksi: liitettä ei ole poistettu ja se on virustarkistettu puhtaaksi. Muuten nil."
+  [liiteri-cas-client application-key attachment-key]
+  (when (application-has-attachment? application-key attachment-key)
+    (let [metadata (first (file-store/get-metadata liiteri-cas-client [attachment-key]))]
+      (when (and (= attachment-key (:key metadata))
+                 (nil? (:deleted metadata))
+                 (= "done" (:virus-scan-status metadata)))
+        metadata))))

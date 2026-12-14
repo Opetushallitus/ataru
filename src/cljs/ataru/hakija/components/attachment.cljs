@@ -7,7 +7,7 @@
             [ataru.util :as util]
             [ataru.translations.translation-util :as tu]
             [reagent.core :as r]
-            [ataru.feature-config :as fc]
+            [ataru.hakija.attachment-preview :as attachment-preview]
             [clojure.string]))
 
 (defonce autocomplete-off "new-password")
@@ -146,27 +146,59 @@
   (let [file @(subscribe [:application/answer
                           id
                           question-group-idx
-                          attachment-idx])
-        link @(subscribe [:application/attachment-download-link (:value file)])]
+                          attachment-idx])]
     [:div {:id filename-id}
-     ; Virkailijan istunnolla hakemuspalvelussa ei ole latausreittiä, joten linkkiä ei ole.
-     (if (and (:final file)
-              (some? link)
-              (fc/feature-enabled? :attachment-download-allowed))
-       [:a.application__form-attachment-filename
-        {:href link}
-        (:filename file)]
-       [:span.application__form-attachment-filename
-        (:filename file)])
+     [:span.application__form-attachment-filename
+      (:filename file)]
      (when (and (some? (:size file)) show-size?)
        [:span (str " (" (util/size-bytes->str (:size file)) ")")])]))
 
+(defn- saved-attachment-preview-action
+  "Esikatselupainike aiemmin tallennetulle liitteelle. Välilehti avataan heti painettaessa,
+   koska selaimet estävät sen avaamisen myöhemmin, kun tiedosto on haettu. Jos haettua
+   tiedostoa ei voikaan esikatsella, se ladataan koneelle. Haun aikana painike ei tee
+   mitään."
+  [field-descriptor file filename-id lang on-downloaded]
+  [attachment-action :button
+   {:type             "button"
+    :aria-label       (str (tu/get-hakija-translation :attachment-action-preview lang) " "
+                           (tu/get-hakija-translation :opens-in-new-tab lang))
+    :aria-describedby filename-id
+    :aria-disabled    (boolean (:fetching? file))
+    :on-click         (fn [_]
+                        (when-not (:fetching? file)
+                          (dispatch [:application/open-saved-attachment
+                                     field-descriptor
+                                     (:value file)
+                                     {:mode           :preview
+                                      :preview-window (js/window.open "" "_blank")
+                                      :on-downloaded  on-downloaded}])))}
+   (tu/get-hakija-translation :attachment-action-preview lang)
+   :visibility])
+
+(defn- saved-attachment-download-action
+  [field-descriptor file filename-id lang on-downloaded]
+  [attachment-action :button
+   {:type             "button"
+    :aria-describedby filename-id
+    :aria-disabled    (boolean (:fetching? file))
+    :on-click         (fn [_]
+                        (when-not (:fetching? file)
+                          (dispatch [:application/open-saved-attachment
+                                     field-descriptor
+                                     (:value file)
+                                     {:mode          :download
+                                      :on-downloaded on-downloaded}])))}
+   (tu/get-hakija-translation :attachment-action-download lang)
+   :download])
+
 (defn- attachment-file
   "Lisätyn liitteen rivi. Hakija voi esikatsella ja ladata liitteen ennen hakemuksen
-   lähettämistä sekä poistaa sen. Muokkaustilassa vain kyseisellä muokkauskerralla
-   lisätyillä liitteillä on selaimen muistissa oleva kopio, joten aiemmin tallennettuja
-   liitteitä ei voi esikatsella eikä ladata. Poistoa vahvistettaessa rivin muut
-   toiminnot piilotetaan."
+   lähettämistä sekä poistaa sen. Muokkaustilassa kyseisellä muokkauskerralla lisätyillä
+   liitteillä on selaimen muistissa oleva kopio. Aiemmin tallennetut liitteet voi
+   esikatsella ja ladata vain vahvasti tunnistautuneen hakijan istunnolla, jolloin
+   tiedosto haetaan painettaessa. Poistoa vahvistettaessa rivin muut toiminnot
+   piilotetaan."
   [_ _ _ _ _]
   (let [confirm?        (r/atom false)
         focus-remove?   (atom false)
@@ -182,7 +214,16 @@
       (let [file         @(subscribe [:application/answer component-id question-group-idx attachment-idx])
             lang         @(subscribe [:application/form-language])
             cannot-edit? @(subscribe [:application/cannot-edit? (keyword (:id field-descriptor))])
-            object-url   (when (= :ready (:status file)) (:object-url file))]
+            ready?       (= :ready (:status file))
+            ; Palvelin antaa ladattavaksi vain virustarkistuksen läpäisseen liitteen.
+            saved?       (and ready? (some? (:value file)) (nil? (:local-id file))
+                              (= "done" (:virus-scan-status file))
+                              @(subscribe [:application/saved-attachments-openable?]))
+            object-url   (when (and ready? (not saved?)) (:object-url file))
+            previewable? (if (contains? file :previewable?)
+                           (:previewable? file)
+                           (attachment-preview/previewable-content-type? (:content-type file)))
+            on-downloaded #(show-downloaded-dialog @download-dialog)]
         [:div.application__form-attachment-list-item-container
          [:div.application__form-attachment-list-item-sub-container.application__form-attachment-filename-container
           {:class (if error?
@@ -223,6 +264,10 @@
                                       attachment-idx]))}
               (tu/get-hakija-translation :confirm-remove lang)]]
             [:div.application__form-attachment-actions
+             (when (and saved? previewable?)
+               [saved-attachment-preview-action field-descriptor file filename-id lang on-downloaded])
+             (when saved?
+               [saved-attachment-download-action field-descriptor file filename-id lang on-downloaded])
              (when (and object-url (:previewable? file))
                [attachment-action :a
                 {:href             object-url
@@ -241,7 +286,7 @@
                  :aria-describedby filename-id
                  :on-click         (fn [_]
                                      ; Modaali avataan vasta, kun selain on käynnistänyt latauksen.
-                                     (js/setTimeout #(show-downloaded-dialog @download-dialog) 0))}
+                                     (js/setTimeout on-downloaded 0))}
                 (tu/get-hakija-translation :attachment-action-download lang)
                 :download])
              (when-not cannot-edit?
@@ -252,7 +297,12 @@
                  :on-click         #(reset! confirm? true)}
                 (tu/get-hakija-translation :attachment-action-remove lang)
                 :delete])])]
-         (when object-url
+         (when (and saved? (:fetch-failed? file))
+           [:div.application__form-attachment-list-item-sub-container.application__form-attachment-error-container
+            {:role "alert"}
+            [:span.application__form-attachment-error
+             (tu/get-hakija-translation :attachment-open-failed lang)]])
+         (when (or object-url saved?)
            [attachment-downloaded-dialog dialog-ref lang])]))))
 
 (defn- cancel-attachment-upload-button
