@@ -63,7 +63,8 @@
   (signed-download-url [_ file-key content-type content-disposition]
     (let [bucket-name   (bucket-name)
           presigned-url (presigned-get-request bucket-name file-key content-type content-disposition)]
-      (log/info "Signed download link: " (.url presigned-url) " expires" (.expiration presigned-url))
+      ; Allekirjoitettu osoite on voimassa olevan latausluvan sisältävä tunniste, joten sitä ei kirjata lokiin.
+      (log/info "Signed download link for" file-key "expires" (.expiration presigned-url))
       (.toString (.url presigned-url))))
 
   (file-exists? [_ file-name]

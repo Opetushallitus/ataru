@@ -40,3 +40,11 @@
     (is (= [:application :answers :liite :values 1 0]
            (attachment-path/path-by-local-id db :liite "b")))
     (is (nil? (attachment-path/path-by-local-id db :liite nil)))))
+
+(deftest finds-saved-attachment-by-key
+  (let [db (db-with-values [[{:value "tallennettu-1"}] [{:upload-id "b" :local-id "b"} {:value "tallennettu-2"}]])]
+    (is (= [:application :answers :liite :values 0 0]
+           (attachment-path/path-by-attachment-key db :liite "tallennettu-1")))
+    (is (= [:application :answers :liite :values 1 1]
+           (attachment-path/path-by-attachment-key db :liite "tallennettu-2")))
+    (is (nil? (attachment-path/path-by-attachment-key db :liite "poistettu")))))
