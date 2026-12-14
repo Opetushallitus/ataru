@@ -103,29 +103,30 @@
 (defn- attachment-downloaded-dialog
   "Latauksen jälkeen näytettävä muistutus poistaa tiedosto yhteiskäyttöiseltä koneelta.
    Selain ei kerro sivulle, tallensiko hakija tiedoston vai peruiko hän tallennuksen,
-   joten muistutus näytetään aina latauksen käynnistyttyä."
+   joten muistutus näytetään aina latauksen käynnistyttyä. Ulkoasu on sama kuin hakijan
+   muilla ilmoitusmodaaleilla (OPH:n design systemin modaali)."
   [_ _]
   (let [title-id (str (gensym "attachment-downloaded-title-"))
         text-id  (str (gensym "attachment-downloaded-text-"))]
     (fn [dialog-ref lang]
-      [:dialog.application__attachment-downloaded-dialog
+      [:dialog.application__ht-notification-dialog
        {:ref              dialog-ref
         :aria-labelledby  title-id
         :aria-describedby text-id}
-       [:div.application__attachment-downloaded-dialog-top
-        [:h2.application__attachment-downloaded-dialog-title
-         {:id        title-id
-          :tab-index -1}
-         (tu/get-hakija-translation :attachment-downloaded-title lang)]
-        [:form {:method "dialog"}
-         [:button.application__attachment-downloaded-dialog-close
-          {:aria-label (tu/get-hakija-translation :close lang)
-           :title      (tu/get-hakija-translation :close lang)}
-          [:i.material-icons-outlined {:aria-hidden "true"} "close"]]]]
-       [:p {:id text-id}
-        (tu/get-hakija-translation :attachment-downloaded-notice lang)]
+       [:h2.application__ht-notification-title
+        {:id        title-id
+         :tab-index -1}
+        (tu/get-hakija-translation :attachment-downloaded-title lang)]
        [:form {:method "dialog"}
-        [:button.application__attachment-downloaded-dialog-button
+        [:button.application__ht-notification-close
+         {:aria-label (tu/get-hakija-translation :close lang)
+          :title      (tu/get-hakija-translation :close lang)}
+         [:i.material-icons-outlined {:aria-hidden "true"} "close"]]]
+       [:p.application__ht-notification-main-text
+        {:id text-id}
+        (tu/get-hakija-translation :attachment-downloaded-notice lang)]
+       [:form.application__ht-notification-buttons {:method "dialog"}
+        [:button.application__ht-notification-button
          (tu/get-hakija-translation :close lang)]]])))
 
 (defn- show-downloaded-dialog [dialog]
