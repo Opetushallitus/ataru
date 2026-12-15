@@ -18,6 +18,9 @@
             [ataru.cache.cache-service :as cache]
             [ataru.config.core :refer [config]]
             [ataru.config.url-helper :as url-helper]
+            [ataru.feature-config :as fc]
+            [ataru.virkailija.authentication.virkailija-session-handoff :as handoff]
+            [ring.util.codec :as codec]
             [ataru.cypress :as cypress]
             [ataru.files.file-store :as file-store]
             [ataru.forms.form-access-control :as access-controlled-form]
@@ -231,6 +234,17 @@
                    :session   session
                    :operation audit-log/operation-new})))
 
+(defn- virkailija-session-edit-enabled? []
+  (fc/feature-enabled? :virkailija-session-edit))
+
+(defn- handoff-start-url
+  "Hakemuspalvelun osoite, josta virkailijan istunnon siirto hakemuspalveluun alkaa."
+  [purpose target lang]
+  (str (-> config :public-config :applicant :service_url)
+       "/hakemus/auth/virkailija/start?"
+       (codec/form-encode (cond-> {:purpose purpose :target target}
+                            (some? lang) (assoc :lang lang)))))
+
 (defn- log-hakukohderyhma-config
   "Auditlokimerkintä hakukohderyhmän asetuksen muutoksesta. Kutsutaan vasta onnistuneen
    tallennuksen jälkeen: 409 tarkoittaa ettei mikään muuttunut.
@@ -285,6 +299,51 @@
                         (str %))
                      body)
                (str body))})
+
+(defn- handoff-failed
+  "Virhesivu virkailijalle, kun istunnon siirto hakemuspalveluun ei onnistu. Syy kirjataan vain lokiin."
+  [status reason]
+  (log/warn "Virkailijan istunnon siirto hakemuspalveluun estettiin:" reason)
+  (-> (response/ok "<h1>Hakemuksen avaaminen ei onnistunut. Sulje välilehti ja avaa hakemus uudelleen virkailijan näkymästä.</h1>")
+      (response/status status)
+      (response/content-type "text/html; charset=utf-8")))
+
+(defn- handoff-routes
+  "Virkailijan istunnon siirron toinen vaihe: hakemuspalvelu on asettanut selaimeen sidontaevästeen ja
+   ohjannut tänne sen tiivisteen kanssa. Oikeus tarkistetaan uudelleen ennen tunnisteen luontia. Reitti on
+   rajapintapolkujen ulkopuolella, jotta vanhentunut istunto ohjaa kirjautumaan eikä palauta JSON-virhettä,
+   ja sallii vain saman sivuston pyynnöt, jotta toinen sivusto ei voi käynnistää siirtoa virkailijan nimissä."
+  [{:keys [organization-service tarjonta-service suoritus-service audit-logger]}]
+  ; clj-kondo ei tunne compojure-api-reitin sidontoja api/context- ja defroutes-muotojen ulkopuolella.
+  #_{:clj-kondo/ignore [:unresolved-symbol]}
+  (api/undocumented
+    (api/GET "/virkailija-handoff" {session :session headers :headers}
+      :query-params [purpose :- s/Str
+                     target :- s/Str
+                     binding-hash :- s/Str
+                     {lang :- s/Str nil}]
+      (cond
+        (not (virkailija-session-edit-enabled?))
+        (response/not-found)
+
+        (= "cross-site" (get headers "sec-fetch-site"))
+        (handoff-failed 403 "pyyntö tuli toiselta sivustolta")
+
+        (not (and (contains? handoff/purposes purpose)
+                  (re-matches #"[0-9a-f]{64}" binding-hash)))
+        (handoff-failed 400 "virheellinen käyttötarkoitus tai tiiviste")
+
+        (not (handoff/authorized? organization-service tarjonta-service suoritus-service session purpose target))
+        (handoff-failed 403 "ei oikeutta kohteeseen")
+
+        :else
+        (let [token (handoff/create-handoff-token! session purpose target binding-hash)]
+          (log-secret-minted audit-logger session {:target target} (str "virkailija-handoff-" purpose))
+          (response/temporary-redirect
+            (str (-> config :public-config :applicant :service_url)
+                 "/hakemus/auth/virkailija?"
+                 (codec/form-encode (cond-> {:token token}
+                                      (some? lang) (assoc :lang lang))))))))))
 
 (defn api-routes [{:keys [organization-service
                           tarjonta-service
@@ -471,27 +530,35 @@
       (api/GET "/haku/:haku-oid" {session :session}
         :path-params [haku-oid :- s/Str]
         :query-params [lang :- s/Str]
-        (if-let [secret (virkailija-edit/create-virkailija-create-secret session)]
-          (do
-            (log-secret-minted audit-logger session {:hakuOid haku-oid} "virkailija-create" {:lang lang})
-            (response/temporary-redirect
-              (str (-> config :public-config :applicant :service_url)
-                   "/hakemus/haku/" haku-oid
-                   "?virkailija-secret=" secret
-                   "&lang=" lang)))
+        (if-let [secret (if (virkailija-session-edit-enabled?)
+                          ::handoff
+                          (virkailija-edit/create-virkailija-create-secret session))]
+          (if (= ::handoff secret)
+            (response/temporary-redirect (handoff-start-url "create-haku" haku-oid lang))
+            (do
+              (log-secret-minted audit-logger session {:hakuOid haku-oid} "virkailija-create" {:lang lang})
+              (response/temporary-redirect
+                (str (-> config :public-config :applicant :service_url)
+                     "/hakemus/haku/" haku-oid
+                     "?virkailija-secret=" secret
+                     "&lang=" lang))))
           (response/internal-server-error)))
 
       (api/GET "/form/:key" {session :session}
         :path-params [key :- s/Str]
         :query-params [lang :- s/Str]
-        (if-let [secret (virkailija-edit/create-virkailija-create-secret session)]
-          (do
-            (log-secret-minted audit-logger session {:formKey key} "virkailija-create" {:lang lang})
-            (response/temporary-redirect
-              (str (-> config :public-config :applicant :service_url)
-                   "/hakemus/" key
-                   "?virkailija-secret=" secret
-                   "&lang=" lang)))
+        (if-let [secret (if (virkailija-session-edit-enabled?)
+                          ::handoff
+                          (virkailija-edit/create-virkailija-create-secret session))]
+          (if (= ::handoff secret)
+            (response/temporary-redirect (handoff-start-url "create-form" key lang))
+            (do
+              (log-secret-minted audit-logger session {:formKey key} "virkailija-create" {:lang lang})
+              (response/temporary-redirect
+                (str (-> config :public-config :applicant :service_url)
+                     "/hakemus/" key
+                     "?virkailija-secret=" secret
+                     "&lang=" lang))))
           (response/internal-server-error))))
 
     (api/context "/background-jobs" []
@@ -780,7 +847,14 @@
                          suoritus-service
                          session
                          application-key)]
-          (if allowed?
+          (cond
+            (not allowed?)
+            (response/bad-request)
+
+            (virkailija-session-edit-enabled?)
+            (response/temporary-redirect (handoff-start-url "modify" application-key nil))
+
+            :else
               (let [virkailija-update-secret (virkailija-edit/create-virkailija-update-secret
                                              session
                                              application-key)
@@ -788,8 +862,7 @@
                                                 "/hakemus?virkailija-secret="
                                                 virkailija-update-secret)]
               (log-secret-minted audit-logger session {:applicationOid application-key} "virkailija-update")
-              (response/temporary-redirect modify-url))
-            (response/bad-request))))
+              (response/temporary-redirect modify-url)))))
 
       (api/GET "/:application-key/rewrite-modify" {session :session}
         :path-params [application-key :- String]
@@ -800,7 +873,14 @@
                                                                                            [application-key]
                                                                                            [:edit-applications])
                             (-> session :identity :superuser))]
-          (if allowed?
+          (cond
+            (not allowed?)
+            (response/bad-request)
+
+            (virkailija-session-edit-enabled?)
+            (response/temporary-redirect (handoff-start-url "rewrite" application-key nil))
+
+            :else
             (let [virkailija-rewrite-secret (virkailija-edit/create-virkailija-rewrite-secret
                                               session
                                               application-key)
@@ -808,8 +888,7 @@
                                                  "/hakemus?virkailija-secret="
                                                  virkailija-rewrite-secret)]
               (log-secret-minted audit-logger session {:applicationOid application-key} "virkailija-rewrite")
-              (response/temporary-redirect modify-url))
-            (response/bad-request))))
+              (response/temporary-redirect modify-url)))))
 
       (api/POST "/:application-key/resend-modify-link" {session :session}
         :path-params [application-key :- String]
@@ -2512,6 +2591,7 @@ Huom: Massakorjaus ei ole atominen. Jos kutsu maksut-palveluun epäonnistuu, hei
                                                  #(crdsa-auth-middleware/with-authentication % (auth-utils/cas-auth-url))]
                                                 (api/middleware [session-client/wrap-session-client-headers
                                                                  session-timeout/wrap-idle-session-timeout]
+                                                                (handoff-routes this)
                                                                 app-routes
                                                   (api-routes this))
                                   (auth-routes (select-keys this [:login-cas-client

@@ -195,33 +195,6 @@ const getApplicationKeyBySecret = async (
   return key
 }
 
-const getVirkailijaSecretByApplicationKey = async (
-  page: Page,
-  applicationKey: string
-): Promise<string> => {
-  const response = await page.request.get(
-    `/lomake-editori/api/applications/${applicationKey}/modify`,
-    { maxRedirects: 0 }
-  )
-  if (!(response.status() >= 300 && response.status() < 400)) {
-    throw new Error('Expected modify endpoint redirect response')
-  }
-
-  const location = response.headers()['location']
-  if (!location) {
-    throw new Error('Missing Location header from modify endpoint')
-  }
-
-  const secret = new URL(location, 'http://localhost:8354').searchParams.get(
-    'virkailija-secret'
-  )
-  if (!secret) {
-    throw new Error('Missing virkailija-secret in modify redirect URL')
-  }
-
-  return secret
-}
-
 const getFormFields = (page: Page) =>
   page.locator('.application__form-content-area .application__form-field')
 
@@ -236,20 +209,23 @@ const requireValue = <T>(value: T | null, message: string): T => {
   return value
 }
 
-const requireVirkailijaSecret = (secret: string | null): string => {
-  if (!secret) {
-    throw new Error(
-      'Missing virkailija update secret after bootstrap application creation'
-    )
-  }
+const getVirkailijanMuokkausOsoite = (applicationKey: string) =>
+  `/lomake-editori/api/applications/${applicationKey}/modify`
 
-  return secret
+const avaaHakemusVirkailijanIstunnolla = async (
+  page: Page,
+  applicationKey: string
+) => {
+  await page.goto(getVirkailijanMuokkausOsoite(applicationKey))
+  await expect(page).toHaveURL(
+    new RegExp(`/hakemus/virkailija/application/${applicationKey}$`)
+  )
 }
 
 test.describe('Virkailijan hakemuksen muokkaus', () => {
   let page: Page
   let lomakkeenAvain: string | null = null
-  let virkailijaSecret: string | null
+  let hakemuksenAvain: string | null = null
   let editedPhoneNumber: string = ''
   const seededValues = {
     firstName: 'Etunimi Tokanimi',
@@ -276,7 +252,7 @@ test.describe('Virkailijan hakemuksen muokkaus', () => {
     })
     await injectEditFieldFormData(page, lomakkeenId)
 
-    // Create the baseline submitted application so virkailija edit secret can be generated from latest Testilomake application.
+    // Create the baseline submitted application that virkailija opens for editing.
     const formKey = requireValue(
       lomakkeenAvain,
       'Missing created form key for bootstrap application'
@@ -334,16 +310,7 @@ test.describe('Virkailijan hakemuksen muokkaus', () => {
       page,
       applicationId
     )
-    const applicationKey = await getApplicationKeyBySecret(
-      page,
-      applicationSecret
-    )
-
-    virkailijaSecret = await getVirkailijaSecretByApplicationKey(
-      page,
-      applicationKey
-    )
-    requireVirkailijaSecret(virkailijaSecret)
+    hakemuksenAvain = await getApplicationKeyBySecret(page, applicationSecret)
   })
 
   test.afterAll(async ({ request }) => {
@@ -353,9 +320,11 @@ test.describe('Virkailijan hakemuksen muokkaus', () => {
     await page.close()
   })
 
-  test('näyttää hakemuksen salaisella avaimella', async () => {
-    const secret = requireVirkailijaSecret(virkailijaSecret)
-    await page.goto(`/hakemus?virkailija-secret=${secret}`)
+  test('näyttää hakemuksen virkailijan istunnolla', async () => {
+    await avaaHakemusVirkailijanIstunnolla(
+      page,
+      requireValue(hakemuksenAvain, 'Missing application key')
+    )
     await expect(page.locator('.application__wrapper-element')).toHaveCount(1)
     await expect(getFormFields(page)).toHaveCount(32)
     await expect(page.locator('.application__header')).toHaveText('Testilomake')
@@ -363,8 +332,10 @@ test.describe('Virkailijan hakemuksen muokkaus', () => {
   })
 
   test('muuttaa arvoja ja tallentaa hakemuksen', async () => {
-    const secret = requireVirkailijaSecret(virkailijaSecret)
-    await page.goto(`/hakemus?virkailija-secret=${secret}`)
+    await avaaHakemusVirkailijanIstunnolla(
+      page,
+      requireValue(hakemuksenAvain, 'Missing application key')
+    )
 
     await expect(
       page.locator('.application__invalid-field-status-title')
@@ -435,11 +406,15 @@ test.describe('Virkailijan hakemuksen muokkaus', () => {
     expect(displayedValuesWithLegacyEmptySlot).toEqual(expectedValues)
   })
 
-  test('näyttää virheen virheellisellä avaimella', async () => {
-    const secret = requireVirkailijaSecret(virkailijaSecret)
-    await page.goto(`/hakemus?virkailija-secret=${secret}-invalid`)
-    const message = page.locator('.application__message-display')
+  test('näyttää virheen ilman virkailijan istuntoa', async ({ browser }) => {
+    const context = await browser.newContext()
+    const otherPage = await context.newPage()
+    await otherPage.goto(
+      `/hakemus/virkailija/application/${requireValue(hakemuksenAvain, 'Missing application key')}`
+    )
+    const message = otherPage.locator('.application__message-display')
     await expect(message).toBeVisible()
-    await expect(message).toContainText('vanhentunut')
+    await expect(message).toContainText('Virkailijan istunto on päättynyt')
+    await context.close()
   })
 })

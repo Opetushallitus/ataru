@@ -85,6 +85,8 @@ WHERE jsonb_typeof(t->'value') = 'array' AND
 
 -- name: yesql-add-application-version<!
 -- Add application version
+-- Tunnistautumistieto tallennetaan jokaiselle versiolle erikseen. Hakemuksen tunnistautumistila
+-- (esim. virkailijan suomi.fi-merkintä) luetaan hakemuksen ensimmäisestä versiosta.
 INSERT INTO applications (
   form_id,
   key,
@@ -118,11 +120,7 @@ INSERT INTO applications (
    WHERE key = :key
    ORDER BY id ASC
    LIMIT 1),
-  (SELECT tunnistautuminen
-   FROM applications
-   WHERE key = :key
-   ORDER BY id ASC
-   LIMIT 1)
+  :tunnistautuminen
 );
 
 -- name: yesql-add-application-secret<!
@@ -292,8 +290,8 @@ SELECT
   a.person_oid,
   a.ssn,
   las.secret,
-  (a.tunnistautuminen->'session'->'data'->'eidas-id') as eidas_id,
-  (a.tunnistautuminen->'session'->'data'->'auth-type') as tunnistautuminen
+  ((SELECT fa.tunnistautuminen FROM applications AS fa WHERE fa.key = a.key ORDER BY fa.id ASC LIMIT 1)->'session'->'data'->'eidas-id') as eidas_id,
+  ((SELECT fa.tunnistautuminen FROM applications AS fa WHERE fa.key = a.key ORDER BY fa.id ASC LIMIT 1)->'session'->'data'->'auth-type') as tunnistautuminen
 FROM applications a
 JOIN LATERAL (SELECT secret
               FROM application_secrets
@@ -337,14 +335,17 @@ SELECT EXISTS (SELECT 1 FROM (SELECT a.id, a.key FROM applications AS a
                              WHERE key = t.key)) AS has_applied;
 
 -- name: yesql-has-eidas-applied
-SELECT EXISTS (SELECT 1 FROM (SELECT a.id, a.key FROM applications AS a
-                                                          JOIN application_reviews
-                                                               ON application_key = a.key
-                              WHERE a.haku = :haku_oid AND
-                                    a.tunnistautuminen->'session'->'data'->>'eidas-id' = :eidas_id AND
-                                    state <> 'inactivated') AS t
-               WHERE t.id = (SELECT max(id) FROM applications
-                             WHERE key = t.key)) AS has_applied;
+-- Hakemuksen eIDAS-tunniste luetaan sen ensimmäisestä versiosta.
+SELECT EXISTS (SELECT 1
+               FROM applications AS fa
+               JOIN application_reviews ON application_key = fa.key
+               WHERE fa.haku = :haku_oid AND
+                     fa.tunnistautuminen->'session'->'data'->>'eidas-id' = :eidas_id AND
+                     state <> 'inactivated' AND
+                     NOT EXISTS (SELECT 1
+                                 FROM applications AS earlier
+                                 WHERE earlier.key = fa.key AND
+                                       earlier.id < fa.id)) AS has_applied;
 
 -- name: yesql-has-email-applied
 SELECT EXISTS (SELECT 1 FROM (SELECT a.id, a.key FROM applications AS a
@@ -391,7 +392,7 @@ SELECT
                                      'hakukohde', hakukohde))
    FROM application_hakukohde_reviews ahr
    WHERE ahr.application_key = a.key) AS application_hakukohde_reviews,
-   (a.tunnistautuminen->'session'->'data'->'auth-type') as tunnistautuminen
+   ((SELECT fa.tunnistautuminen FROM applications AS fa WHERE fa.key = a.key ORDER BY fa.id ASC LIMIT 1)->'session'->'data'->'auth-type') as tunnistautuminen
 FROM latest_applications AS a
 JOIN latest_application_secrets las ON a.key = las.application_key
 WHERE a.key = :application_key;
@@ -452,7 +453,7 @@ SELECT
   a.haku,
   a.hakukohde,
   f.key     AS form_key,
-  (a.tunnistautuminen->'session'->'data'->'auth-type') as tunnistautuminen
+  ((SELECT fa.tunnistautuminen FROM applications AS fa WHERE fa.key = a.key ORDER BY fa.id ASC LIMIT 1)->'session'->'data'->'auth-type') as tunnistautuminen
 FROM applications AS a
 JOIN forms AS f ON a.form_id = f.id
 JOIN application_secrets AS las ON las.application_key = a.key
@@ -466,6 +467,64 @@ WHERE las.secret = :secret AND
                   FROM application_secrets AS las2
                   WHERE las2.application_key = las.application_key AND
                         las2.id > las.id);
+
+-- name: yesql-get-application-owner-info-by-key
+-- Tiedot, joilla tarkistetaan, kuuluuko hakemus kirjautuneelle oppijalle
+SELECT
+  a.key,
+  a.person_oid,
+  a.ssn,
+  ((SELECT fa.tunnistautuminen FROM applications AS fa WHERE fa.key = a.key ORDER BY fa.id ASC LIMIT 1)->'session'->'data'->>'auth-type') AS auth_type,
+  ((SELECT fa.tunnistautuminen FROM applications AS fa WHERE fa.key = a.key ORDER BY fa.id ASC LIMIT 1)->'session'->'data'->>'eidas-id') AS eidas_id
+FROM applications AS a
+WHERE a.key = :application_key AND
+      NOT EXISTS (SELECT 1
+                  FROM applications AS a2
+                  WHERE a2.key = a.key AND
+                        a2.id > a.id);
+
+-- name: yesql-get-latest-application-by-key-for-edit
+-- Hakemuksen viimeisin versio oppijan tai virkailijan sessiopohjaista muokkausta varten. Palauttaa samat
+-- tiedot kuin yesql-get-latest-application-by-secret.
+SELECT
+  a.id,
+  a.person_oid,
+  a.key,
+  a.lang,
+  a.form_id AS form,
+  a.created_time,
+  (SELECT content
+   FROM answers_as_content
+   WHERE application_id = a.id) AS content,
+  a.haku,
+  a.hakukohde,
+  f.key     AS form_key,
+  ((SELECT fa.tunnistautuminen FROM applications AS fa WHERE fa.key = a.key ORDER BY fa.id ASC LIMIT 1)->'session'->'data'->'auth-type') as tunnistautuminen
+FROM applications AS a
+JOIN forms AS f ON a.form_id = f.id
+WHERE a.key = :application_key AND
+      NOT EXISTS (SELECT 1
+                  FROM applications AS a2
+                  WHERE a2.key = a.key AND
+                        a2.id > a.id);
+
+-- name: yesql-get-latest-version-by-key-lock-for-update
+SELECT a.id,
+       a.key,
+       a.lang,
+       a.form_id AS form,
+       a.created_time,
+       (SELECT content
+        FROM answers_as_content
+        WHERE application_id = a.id) AS content,
+       a.haku,
+       a.hakukohde,
+       a.person_oid
+FROM applications AS a
+WHERE id = (SELECT max(id)
+            FROM applications
+            WHERE key = :application_key)
+FOR UPDATE;
 
 -- name: yesql-get-latest-application-by-virkailija-secret
 SELECT
