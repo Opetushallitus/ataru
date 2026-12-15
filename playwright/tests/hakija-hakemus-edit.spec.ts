@@ -477,6 +477,14 @@ test.describe('Hakijan hakemuksen muokkaus', () => {
     await expect(tooltip).toBeHidden()
     await previewLink(page).hover()
     await expect(tooltip).toBeVisible()
+    // Esikatselu avautuu uuteen välilehteen, joten vihjeessä on uuden ikkunan kuvake
+    await expect(tooltip.locator('.zmdi-open-in-new')).toBeVisible()
+    await expect(
+      page
+        .locator('.application__attachment-action-tooltip')
+        .filter({ hasText: 'Lataa liite' })
+        .locator('.zmdi-open-in-new')
+    ).toHaveCount(0)
     await page.keyboard.press('Escape')
     await expect(tooltip).toBeHidden()
 
