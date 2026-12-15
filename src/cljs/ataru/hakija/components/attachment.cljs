@@ -72,8 +72,9 @@
   "Kuvakepainike liiterivillä. Painikkeen selite näytetään työkaluvihjeenä, kun hiiri
    on painikkeen tai vihjeen päällä tai painike saa näppäimistöfokuksen. Esc piilottaa
    vihjeen. Ruudunlukija lukee painikkeen nimen aria-labelista, joten vihje on piilotettu
-   siltä."
-  [_ _ _ _]
+   siltä. Uuteen välilehteen avautuvan toiminnon vihjeessä näytetään sama uuden ikkunan
+   kuvake kuin hakemuksen ohjetekstien linkeissä."
+  [_ _ _ _ & _]
   (let [tooltip-hidden? (r/atom false)
         hide-on-escape  (fn [event]
                           (when (= "Escape" (.-key event))
@@ -82,7 +83,7 @@
       {:component-will-unmount
        #(.removeEventListener js/document "keydown" hide-on-escape)
        :reagent-render
-       (fn [element attrs label kind]
+       (fn [element attrs label kind & [{:keys [opens-in-new-tab?]}]]
          [:span.application__attachment-action
           {:class          (when @tooltip-hidden? "application__attachment-action--tooltip-hidden")
            :on-mouse-enter #(.addEventListener js/document "keydown" hide-on-escape)
@@ -98,7 +99,11 @@
            [icon kind]]
           [:span.application__attachment-action-tooltip
            {:aria-hidden "true"}
-           [:span.application__attachment-action-tooltip-text label]]])})))
+           [:span.application__attachment-action-tooltip-text
+            label
+            (when opens-in-new-tab?
+              [:i.zmdi.zmdi-open-in-new.application__attachment-action-tooltip-new-tab
+               {:aria-hidden "true"}])]]])})))
 
 (defn- attachment-downloaded-dialog
   "Latauksen jälkeen näytettävä muistutus poistaa tiedosto yhteiskäyttöiseltä koneelta.
@@ -226,7 +231,8 @@
                                         (tu/get-hakija-translation :opens-in-new-tab lang))
                  :aria-describedby filename-id}
                 (tu/get-hakija-translation :attachment-action-preview lang)
-                :visibility])
+                :visibility
+                {:opens-in-new-tab? true}])
              (when object-url
                [attachment-action :a
                 {:href             object-url
