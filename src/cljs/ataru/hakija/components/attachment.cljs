@@ -174,7 +174,8 @@
                                       :preview-window (js/window.open "" "_blank")
                                       :on-downloaded  on-downloaded}])))}
    (tu/get-hakija-translation :attachment-action-preview lang)
-   :visibility])
+   :visibility
+   {:opens-in-new-tab? true}])
 
 (defn- saved-attachment-download-action
   [field-descriptor file filename-id lang on-downloaded]
