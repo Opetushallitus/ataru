@@ -962,9 +962,6 @@
 (s/defschema PermissionCheckResponseDto {:accessAllowed s/Bool
                                          (s/optional-key :errorMessage) s/Str})
 
-(defn- length-at-most-200 [s]
-  (<= (count s) 200))
-
 (def information-request-recipient-targets #{"hakija" "huoltajat" "hakija_ja_huoltajat"})
 
 (s/defschema InformationRequestRecipientTarget (apply s/enum information-request-recipient-targets))
@@ -984,9 +981,9 @@
 (s/defschema InformationRequestMessage (s/constrained s/Str not-blank? 'not-blank))
 
 (s/defschema NewInformationRequest (s/constrained
-                                     {:subject         (s/constrained s/Str length-at-most-200)
+                                     {:subject         InformationRequestSubject
                                       :recipient-target InformationRequestRecipientTarget
-                                      :message         s/Str
+                                      :message         InformationRequestMessage
                                       :application-key s/Str
                                       :add-update-link s/Bool
                                       (s/optional-key :single-message) s/Bool

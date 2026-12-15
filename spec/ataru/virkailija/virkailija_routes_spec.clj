@@ -1019,18 +1019,22 @@
        ((deref virkailija-routes))
        parse-body)))
 
-(defn- post-information-request [recipient-target application-key]
-  (-> (mock/request :post "/lomake-editori/api/applications/information-request"
-                    (json/generate-string (cond-> {:subject         "Otsikko"
-                                                   :message         "Viesti"
-                                                   :application-key application-key
-                                                   :add-update-link false}
-                                            (some? recipient-target)
-                                            (assoc :recipient-target recipient-target))))
-      (update-in [:headers] assoc "cookie" (login @virkailija-routes "SUPERUSER"))
-      (mock/content-type "application/json")
-      ((deref virkailija-routes))
-      parse-body))
+(defn- post-information-request
+  ([recipient-target application-key]
+   (post-information-request recipient-target application-key {}))
+  ([recipient-target application-key message-and-subject-overrides]
+   (-> (mock/request :post "/lomake-editori/api/applications/information-request"
+                     (json/generate-string (cond-> (merge {:subject         "Otsikko"
+                                                           :message         "Viesti"
+                                                           :application-key application-key
+                                                           :add-update-link false}
+                                                          message-and-subject-overrides)
+                                             (some? recipient-target)
+                                             (assoc :recipient-target recipient-target))))
+       (update-in [:headers] assoc "cookie" (login @virkailija-routes "SUPERUSER"))
+       (mock/content-type "application/json")
+       ((deref virkailija-routes))
+       parse-body)))
 
 (defn- should-list-allowed-recipient-targets [resp]
   (let [error (get-in resp [:body :errors :recipient-target])]
@@ -1117,7 +1121,31 @@
                 (with-redefs [information-request-service/mass-store (fn [information-request & _]
                                                                        (swap! subjects conj (:subject information-request)))]
                   (should= 202 (:status (post-mass-information-request "hakija" [application-key] {:subject subject}))))
-                (should= [subject] @subjects))))
+                (should= [subject] @subjects)))
+
+          (it "Should reject single information request with blank or too long subject or blank message"
+              (let [calls           (atom 0)
+                    application-key (first (init-application-keys 1))]
+                (with-redefs [information-request-service/store (fn [& _] (swap! calls inc))]
+                  (doseq [invalid-content invalid-information-request-contents]
+                    (let [resp (post-information-request "hakija" application-key invalid-content)]
+                      (should= 400 (:status resp))
+                      (should-not-be-nil (get-in resp [:body :errors (first (keys invalid-content))])))))
+                (should= 0 @calls)))
+
+          (it "Should accept single information request with subject of 120 characters"
+              (let [subject         (apply str (repeat 120 "a"))
+                    application-key (first (init-application-keys 1))]
+                (with-redefs [information-request-service/store (fn [_ information-request _]
+                                                                  (-> information-request
+                                                                      (select-keys [:subject :recipient-target :message
+                                                                                    :application-key :message-type])
+                                                                      (assoc :id 1
+                                                                             :created-time (java.time.ZonedDateTime/now)
+                                                                             :send-reminder-time nil)))]
+                  (let [resp (post-information-request "hakija" application-key {:subject subject})]
+                    (should= 200 (:status resp))
+                    (should= subject (get-in resp [:body :subject])))))))
 
 (describe "Information request to nonexistent application"
           (tags :unit :information-request-nonexistent-application)
