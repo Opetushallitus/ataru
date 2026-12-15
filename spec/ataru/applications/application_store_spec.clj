@@ -386,3 +386,27 @@
                                      :old   "a"
                                      :new   "b"}}]
                           (store/get-tutu-application-version-changes nil "9d24af7d-f672-4c0e-870f-aaab")))))
+
+(describe "nonexistent application keys"
+          (tags :unit :nonexistent-application-keys)
+
+          (it "should not query the database when no keys are given"
+              (let [queried (atom [])]
+                (with-redefs [store/applications-authorization-data (fn [application-keys]
+                                                                      (swap! queried conj (count application-keys))
+                                                                      [])]
+                  (should= [] (store/nonexistent-application-keys []))
+                  (should= [] @queried))))
+
+          (it "should look up applications in chunks and return keys that were not found"
+              (let [queried       (atom [])
+                    existing-keys (map #(str "existing-" %) (range 25000))]
+                (with-redefs [store/applications-authorization-data (fn [application-keys]
+                                                                      (swap! queried conj (count application-keys))
+                                                                      (->> application-keys
+                                                                           (filter (set existing-keys))
+                                                                           (map (fn [k] {:key k}))))]
+                  (should= ["missing-1" "missing-2"]
+                           (store/nonexistent-application-keys
+                             (concat ["missing-1"] existing-keys ["missing-2" "missing-1"])))
+                  (should= [10000 10000 5002] @queried)))))
