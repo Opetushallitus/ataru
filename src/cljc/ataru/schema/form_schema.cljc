@@ -1,5 +1,6 @@
 (ns ataru.schema.form-schema
   (:require [ataru.application.review-states :as review-states]
+            [ataru.constants :as constants]
             [ataru.component-data.kk-application-payment-module :as payment-module]
             [ataru.application.field-types :refer [form-fields]]
             [ataru.schema.button-schema :as button-schema]
@@ -966,13 +967,11 @@
 
 (s/defschema InformationRequestRecipientTarget (apply s/enum information-request-recipient-targets))
 
-(def information-request-subject-max-length 120)
-
 (defn- not-blank? [s]
   (not (string/blank? s)))
 
 (defn- information-request-subject-length-allowed? [s]
-  (<= (count s) information-request-subject-max-length))
+  (<= (count s) constants/information-request-subject-max-length))
 
 (s/defschema InformationRequestSubject (s/constrained (s/constrained s/Str not-blank? 'not-blank)
                                                       information-request-subject-length-allowed?
