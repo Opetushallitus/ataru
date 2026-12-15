@@ -969,6 +969,20 @@
 
 (s/defschema InformationRequestRecipientTarget (apply s/enum information-request-recipient-targets))
 
+(def information-request-subject-max-length 120)
+
+(defn- not-blank? [s]
+  (not (string/blank? s)))
+
+(defn- information-request-subject-length-allowed? [s]
+  (<= (count s) information-request-subject-max-length))
+
+(s/defschema InformationRequestSubject (s/constrained (s/constrained s/Str not-blank? 'not-blank)
+                                                      information-request-subject-length-allowed?
+                                                      'at-most-120-characters))
+
+(s/defschema InformationRequestMessage (s/constrained s/Str not-blank? 'not-blank))
+
 (s/defschema NewInformationRequest (s/constrained
                                      {:subject         (s/constrained s/Str length-at-most-200)
                                       :recipient-target InformationRequestRecipientTarget

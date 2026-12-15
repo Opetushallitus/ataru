@@ -1002,18 +1002,22 @@
        (map get-application-by-id)
        (map :key)))
 
-(defn- post-mass-information-request [recipient-target application-keys]
-  (-> (mock/request :post "/lomake-editori/api/applications/mass-information-request"
-                    (json/generate-string (cond-> {:message-and-subject {:message "Viesti"
-                                                                         :subject "Otsikko"}
-                                                   :add-update-link     false
-                                                   :application-keys    application-keys}
-                                            (some? recipient-target)
-                                            (assoc :recipient-target recipient-target))))
-      (update-in [:headers] assoc "cookie" (login @virkailija-routes "SUPERUSER"))
-      (mock/content-type "application/json")
-      ((deref virkailija-routes))
-      parse-body))
+(defn- post-mass-information-request
+  ([recipient-target application-keys]
+   (post-mass-information-request recipient-target application-keys {}))
+  ([recipient-target application-keys message-and-subject-overrides]
+   (-> (mock/request :post "/lomake-editori/api/applications/mass-information-request"
+                     (json/generate-string (cond-> {:message-and-subject (merge {:message "Viesti"
+                                                                                 :subject "Otsikko"}
+                                                                                message-and-subject-overrides)
+                                                    :add-update-link     false
+                                                    :application-keys    application-keys}
+                                             (some? recipient-target)
+                                             (assoc :recipient-target recipient-target))))
+       (update-in [:headers] assoc "cookie" (login @virkailija-routes "SUPERUSER"))
+       (mock/content-type "application/json")
+       ((deref virkailija-routes))
+       parse-body)))
 
 (defn- post-information-request [recipient-target application-key]
   (-> (mock/request :post "/lomake-editori/api/applications/information-request"
@@ -1085,6 +1089,35 @@
                       (should= 200 (:status resp))
                       (should= recipient-target (get-in resp [:body :recipient-target])))))
                 (should= ["hakija" "huoltajat" "hakija_ja_huoltajat"] @targets))))
+
+(def ^:private invalid-information-request-contents
+  [{:subject ""}
+   {:subject "   "}
+   {:subject (apply str (repeat 121 "a"))}
+   {:message ""}
+   {:message " \n "}])
+
+(describe "Information request subject and message validation"
+          (tags :unit :information-request-subject-and-message)
+
+          (it "Should reject mass information request with blank or too long subject or blank message"
+              (let [calls           (atom 0)
+                    application-key (first (init-application-keys 1))]
+                (with-redefs [information-request-service/mass-store (fn [& _] (swap! calls inc))]
+                  (doseq [invalid-content invalid-information-request-contents]
+                    (let [resp (post-mass-information-request "hakija" [application-key] invalid-content)]
+                      (should= 400 (:status resp))
+                      (should-not-be-nil (get-in resp [:body :errors :message-and-subject (first (keys invalid-content))])))))
+                (should= 0 @calls)))
+
+          (it "Should accept mass information request with subject of 120 characters"
+              (let [subjects        (atom [])
+                    subject         (apply str (repeat 120 "a"))
+                    application-key (first (init-application-keys 1))]
+                (with-redefs [information-request-service/mass-store (fn [information-request & _]
+                                                                       (swap! subjects conj (:subject information-request)))]
+                  (should= 202 (:status (post-mass-information-request "hakija" [application-key] {:subject subject}))))
+                (should= [subject] @subjects))))
 
 (describe "Information request to nonexistent application"
           (tags :unit :information-request-nonexistent-application)
