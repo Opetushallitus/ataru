@@ -1,5 +1,6 @@
 (ns ataru.virkailija.application.information-request.virkailija-information-request-view
-  (:require [re-frame.core :refer [subscribe dispatch]]))
+  (:require [ataru.constants :as constants]
+            [re-frame.core :refer [subscribe dispatch]]))
 
 (defn application-send-single-email-to-applicant
   []
@@ -33,9 +34,9 @@
            [:div.application-handling__information-request-text-input-container
             [:input.application-handling__information-request-text-input
              {:value     @subject
-              :class (when (> (count @subject) 120) "application-handling__information-request-text-input--invalid")
+              :class (when (> (count @subject) constants/information-request-subject-max-length) "application-handling__information-request-text-input--invalid")
               :on-change #(dispatch [:application/set-single-information-request-subject (-> % .-target .-value)])}]
-            (when (> (count @subject) 120) 
+            (when (> (count @subject) constants/information-request-subject-max-length)
               [:div.application-handling__information-request-text-input--invalid 
                @(subscribe [:editor/virkailija-translation :single-information-request-vaidation-error-message])])]]
           [:div.application-handling__information-request-row

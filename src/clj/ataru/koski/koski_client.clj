@@ -10,7 +10,9 @@
   (let [url (url-helper/resolve-url :koski.hakemuspalvelu)
         username (get-in config [:koski :username])
         password (get-in config [:koski :password])
-        {:keys [status body]} (http/do-post-json-with-basic-auth url username password {:oid oppija-oid} {})]
+        {:keys [status body]} (http/do-post-json-with-basic-auth url username password {:oid oppija-oid}
+                                                                 {:connection-timeout 5000
+                                                                  :socket-timeout     30000})]
     (case status
       200 (json/parse-string body true)
       404 nil
