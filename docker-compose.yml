@@ -13,7 +13,7 @@ services:
     networks:
       - ataru-test-network
   ataru-dev-redis:
-    image: docker.io/library/redis:${REDIS_VERSION}
+    image: docker.io/valkey/valkey:${VALKEY_VERSION}
     ports:
       - "16379:6379"
     networks:
@@ -66,13 +66,13 @@ services:
     networks:
       - ataru-test-network
   ataru-test-redis:
-    image: docker.io/library/redis:${REDIS_VERSION}
+    image: docker.io/valkey/valkey:${VALKEY_VERSION}
     ports:
       - "16380:6379"
     networks:
       - ataru-test-network
   ataru-cypress-test-redis:
-    image: docker.io/library/redis:${REDIS_VERSION}
+    image: docker.io/valkey/valkey:${VALKEY_VERSION}
     ports:
       - "16381:6379"
     networks:
