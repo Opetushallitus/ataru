@@ -1338,6 +1338,13 @@ test.describe('Hakijan hakemuksen muokkaus vahvasti tunnistautuneena', () => {
       /tallennettu\.png/
     )
     await expect(savedDownloadButton(imageRow)).toBeVisible()
+    // Esikatselun vihjeessä on uuden ikkunan kuvake
+    await expect(
+      imageRow
+        .locator('.application__attachment-action-tooltip')
+        .filter({ hasText: 'Esikatsele liite' })
+        .locator('.zmdi-open-in-new')
+    ).toHaveCount(1)
     // Liitettä, jota selain ei osaa näyttää, voi vain ladata
     await expect(savedPreviewButton(documentRow)).toHaveCount(0)
     await expect(savedDownloadButton(documentRow)).toBeVisible()
