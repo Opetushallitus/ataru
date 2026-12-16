@@ -1,5 +1,6 @@
 (ns ataru.virkailija.virkailija-routes-spec
-  (:require [ataru.applications.application-service :as application-service]
+  (:require [ataru.applications.application-access-control :as application-access-control]
+            [ataru.applications.application-service :as application-service]
             [ataru.application.review-states :as review-states]
             [ataru.applications.field-deadline]
             [ataru.background-job.job :as job]
@@ -13,6 +14,7 @@
             [ataru.fixtures.synthetic-application :as synthetic-application-fixtures]
             [ataru.forms.form-store :as form-store]
             [ataru.forms.hakukohderyhmat :as hakukohderyhmat]
+            [ataru.information-request.information-request-service :as information-request-service]
             [ataru.applications.application-store :as application-store]
             [ataru.component-data.kk-application-payment-module :as payment-module]
             [ataru.kayttooikeus-service.kayttooikeus-service :as kayttooikeus-service]
@@ -999,6 +1001,186 @@
          (repeat n (assoc application-fixtures/bug2139-application :form (:id fixtures/minimal-form))))
        (map get-application-by-id)
        (map :key)))
+
+(defn- post-mass-information-request
+  ([recipient-target application-keys]
+   (post-mass-information-request recipient-target application-keys {}))
+  ([recipient-target application-keys message-and-subject-overrides]
+   (-> (mock/request :post "/lomake-editori/api/applications/mass-information-request"
+                     (json/generate-string (cond-> {:message-and-subject (merge {:message "Viesti"
+                                                                                 :subject "Otsikko"}
+                                                                                message-and-subject-overrides)
+                                                    :add-update-link     false
+                                                    :application-keys    application-keys}
+                                             (some? recipient-target)
+                                             (assoc :recipient-target recipient-target))))
+       (update-in [:headers] assoc "cookie" (login @virkailija-routes "SUPERUSER"))
+       (mock/content-type "application/json")
+       ((deref virkailija-routes))
+       parse-body)))
+
+(defn- post-information-request
+  ([recipient-target application-key]
+   (post-information-request recipient-target application-key {}))
+  ([recipient-target application-key message-and-subject-overrides]
+   (-> (mock/request :post "/lomake-editori/api/applications/information-request"
+                     (json/generate-string (cond-> (merge {:subject         "Otsikko"
+                                                           :message         "Viesti"
+                                                           :application-key application-key
+                                                           :add-update-link false}
+                                                          message-and-subject-overrides)
+                                             (some? recipient-target)
+                                             (assoc :recipient-target recipient-target))))
+       (update-in [:headers] assoc "cookie" (login @virkailija-routes "SUPERUSER"))
+       (mock/content-type "application/json")
+       ((deref virkailija-routes))
+       parse-body)))
+
+(defn- should-list-allowed-recipient-targets [resp]
+  (let [error (get-in resp [:body :errors :recipient-target])]
+    (doseq [allowed ["hakija" "huoltajat" "hakija_ja_huoltajat"]]
+      (should-contain allowed error))))
+
+(describe "Information request recipient target validation"
+          (tags :unit :information-request-recipient-target)
+
+          (it "Should reject mass information request with unknown recipient target and list allowed values"
+              (let [calls (atom 0)]
+                (with-redefs [information-request-service/mass-store (fn [& _] (swap! calls inc))]
+                  (doseq [recipient-target ["string" "" "Hakija"]]
+                    (let [resp (post-mass-information-request recipient-target (init-application-keys 1))]
+                      (should= 400 (:status resp))
+                      (should-list-allowed-recipient-targets resp))))
+                (should= 0 @calls)))
+
+          (it "Should reject mass information request without recipient target"
+              (let [calls (atom 0)]
+                (with-redefs [information-request-service/mass-store (fn [& _] (swap! calls inc))]
+                  (should= 400 (:status (post-mass-information-request nil (init-application-keys 1)))))
+                (should= 0 @calls)))
+
+          (it "Should accept mass information request with each allowed recipient target"
+              (let [targets (atom [])]
+                (with-redefs [information-request-service/mass-store (fn [information-request & _]
+                                                                       (swap! targets conj (:recipient-target information-request)))]
+                  (doseq [recipient-target ["hakija" "huoltajat" "hakija_ja_huoltajat"]]
+                    (should= 202 (:status (post-mass-information-request recipient-target (init-application-keys 1))))))
+                (should= ["hakija" "huoltajat" "hakija_ja_huoltajat"] @targets)))
+
+          (it "Should reject single information request with unknown or missing recipient target"
+              (let [calls           (atom 0)
+                    application-key (first (init-application-keys 1))]
+                (with-redefs [information-request-service/store (fn [& _] (swap! calls inc))]
+                  (let [resp (post-information-request "string" application-key)]
+                    (should= 400 (:status resp))
+                    (should-list-allowed-recipient-targets resp))
+                  (should= 400 (:status (post-information-request nil application-key))))
+                (should= 0 @calls)))
+
+          (it "Should accept single information request with each allowed recipient target"
+              (let [targets         (atom [])
+                    application-key (first (init-application-keys 1))]
+                (with-redefs [information-request-service/store (fn [_ information-request _]
+                                                                  (swap! targets conj (:recipient-target information-request))
+                                                                  (-> information-request
+                                                                      (select-keys [:subject :recipient-target :message
+                                                                                    :application-key :message-type])
+                                                                      (assoc :id 1
+                                                                             :created-time (java.time.ZonedDateTime/now)
+                                                                             :send-reminder-time nil)))]
+                  (doseq [recipient-target ["hakija" "huoltajat" "hakija_ja_huoltajat"]]
+                    (let [resp (post-information-request recipient-target application-key)]
+                      (should= 200 (:status resp))
+                      (should= recipient-target (get-in resp [:body :recipient-target])))))
+                (should= ["hakija" "huoltajat" "hakija_ja_huoltajat"] @targets))))
+
+(def ^:private invalid-information-request-contents
+  [{:subject ""}
+   {:subject "   "}
+   {:subject (apply str (repeat 121 "a"))}
+   {:message ""}
+   {:message " \n "}])
+
+(describe "Information request subject and message validation"
+          (tags :unit :information-request-subject-and-message)
+
+          (it "Should reject mass information request with blank or too long subject or blank message"
+              (let [calls           (atom 0)
+                    application-key (first (init-application-keys 1))]
+                (with-redefs [information-request-service/mass-store (fn [& _] (swap! calls inc))]
+                  (doseq [invalid-content invalid-information-request-contents]
+                    (let [resp (post-mass-information-request "hakija" [application-key] invalid-content)]
+                      (should= 400 (:status resp))
+                      (should-not-be-nil (get-in resp [:body :errors :message-and-subject (first (keys invalid-content))])))))
+                (should= 0 @calls)))
+
+          (it "Should accept mass information request with subject of 120 characters"
+              (let [subjects        (atom [])
+                    subject         (apply str (repeat 120 "a"))
+                    application-key (first (init-application-keys 1))]
+                (with-redefs [information-request-service/mass-store (fn [information-request & _]
+                                                                       (swap! subjects conj (:subject information-request)))]
+                  (should= 202 (:status (post-mass-information-request "hakija" [application-key] {:subject subject}))))
+                (should= [subject] @subjects)))
+
+          (it "Should reject single information request with blank or too long subject or blank message"
+              (let [calls           (atom 0)
+                    application-key (first (init-application-keys 1))]
+                (with-redefs [information-request-service/store (fn [& _] (swap! calls inc))]
+                  (doseq [invalid-content invalid-information-request-contents]
+                    (let [resp (post-information-request "hakija" application-key invalid-content)]
+                      (should= 400 (:status resp))
+                      (should-not-be-nil (get-in resp [:body :errors (first (keys invalid-content))])))))
+                (should= 0 @calls)))
+
+          (it "Should accept single information request with subject of 120 characters"
+              (let [subject         (apply str (repeat 120 "a"))
+                    application-key (first (init-application-keys 1))]
+                (with-redefs [information-request-service/store (fn [_ information-request _]
+                                                                  (-> information-request
+                                                                      (select-keys [:subject :recipient-target :message
+                                                                                    :application-key :message-type])
+                                                                      (assoc :id 1
+                                                                             :created-time (java.time.ZonedDateTime/now)
+                                                                             :send-reminder-time nil)))]
+                  (let [resp (post-information-request "hakija" application-key {:subject subject})]
+                    (should= 200 (:status resp))
+                    (should= subject (get-in resp [:body :subject])))))))
+
+(describe "Information request to nonexistent application"
+          (tags :unit :information-request-nonexistent-application)
+
+          (it "Should return http 404 for single information request to nonexistent application"
+              (let [calls (atom 0)]
+                (with-redefs [information-request-service/store (fn [& _] (swap! calls inc))]
+                  (let [resp (post-information-request "hakija" "1.2.246.562.11.00000000000000009999")]
+                    (should= 404 (:status resp))
+                    (should-contain "1.2.246.562.11.00000000000000009999" (get-in resp [:body :error]))))
+                (should= 0 @calls)))
+
+          (it "Should return http 400 listing nonexistent applications for mass information request"
+              (let [calls        (atom 0)
+                    existing-key (first (init-application-keys 1))]
+                (with-redefs [information-request-service/mass-store (fn [& _] (swap! calls inc))]
+                  (let [resp (post-mass-information-request "hakija" [existing-key
+                                                                      "1.2.246.562.11.00000000000000009998"
+                                                                      "1.2.246.562.11.00000000000000009999"])]
+                    (should= 400 (:status resp))
+                    (should= ["1.2.246.562.11.00000000000000009998"
+                              "1.2.246.562.11.00000000000000009999"]
+                             (get-in resp [:body :application-keys]))))
+                (should= 0 @calls)))
+
+          (it "Should return http 401 for single information request to nonexistent application without access"
+              (with-redefs [application-access-control/applications-access-authorized? (constantly false)]
+                (let [resp (post-information-request "hakija" "1.2.246.562.11.00000000000000009999")]
+                  (should= 401 (:status resp)))))
+
+          (it "Should return http 401 for mass information request to nonexistent applications without access"
+              (with-redefs [application-access-control/applications-access-authorized-including-opinto-ohjaaja? (constantly false)]
+                (let [resp (post-mass-information-request "hakija" ["1.2.246.562.11.00000000000000009999"])]
+                  (should= 401 (:status resp))
+                  (should-be-nil (get-in resp [:body :application-keys]))))))
 
 (describe "Review note audit logging"
           (tags :unit :review-note-audit)
