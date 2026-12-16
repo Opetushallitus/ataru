@@ -1,7 +1,7 @@
 (ns ataru.log.json-logging
-  "JSON-muotoinen lokitus, yksi JSON-olio per rivi. Käytössä ovara-eräajossa
-  (ataru.siirtotiedosto-app), jonka tuloste (stdout ja stderr) päätyy CloudWatchiin. Kentät ovat samat kuin
-  suorituspalvelun JSON-lokeissa: time, level, logger, message, lokituskonteksti
+  "JSON-muotoinen lokitus, yksi JSON-olio per rivi. Käytössä palveluiden (hakija, virkailija)
+  sovelluslokissa (ataru.timbre-config) ja ovara-eräajossa (ataru.siirtotiedosto-app); molempien loki
+  päätyy CloudWatchiin. Kentät ovat samat kuin suorituspalvelun JSON-lokeissa: time, level, logger, message, lokituskonteksti
   (timbre/*context*) juuritason kenttinä sekä virheen stack_trace rivitaulukkona. Virhe saa
   stack_trace-kentän vain, kun poikkeus annetaan lokituskutsun ensimmäisenä argumenttina.
   Cloud-basen ovara-metrics-stackin metriikkasuodattimet käyttävät kenttiä level ja
