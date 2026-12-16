@@ -902,11 +902,11 @@ test.describe('Hakijan hakemuksen muokkaus vahvasti tunnistautuneena', () => {
     ).toHaveCount(1)
   })
 
-  test('avaa ja tallentaa hakemuksen oppijan sessiolla ilman salaisuutta', async ({
-    browser,
-  }) => {
+  // Lähettää hakemuksen vahvasti tunnistautuneena ja palauttaa hakemuksen avaimen
+  const submitApplicationWithSession = async (
+    sessionPage: Page
+  ): Promise<string> => {
     const formKey = requireValue(lomakkeenAvain, 'Missing form key')
-    const sessionPage = await browser.newPage()
     // The fake person service gives the application the person oid 1.2.3.4.5.6,
     // so the session is created for the same person
     const bootstrapResponse = await sessionPage.request.post(
@@ -973,6 +973,14 @@ test.describe('Hakijan hakemuksen muokkaus vahvasti tunnistautuneena', () => {
     const applicationKey = (
       (await applicationResponse.json()) as { application: { key: string } }
     ).application.key
+    return applicationKey
+  }
+
+  test('avaa ja tallentaa hakemuksen oppijan sessiolla ilman salaisuutta', async ({
+    browser,
+  }) => {
+    const sessionPage = await browser.newPage()
+    const applicationKey = await submitApplicationWithSession(sessionPage)
 
     // The population register data has changed after the application was
     // submitted: the new session has a different home town
@@ -1190,6 +1198,267 @@ test.describe('Hakijan hakemuksen muokkaus vahvasti tunnistautuneena', () => {
     )
     expect(redirect.status()).toBe(302)
     expect(redirect.headers()['location']).toContain('/hakemus/auth/oppija')
+
+    await sessionPage.close()
+  })
+
+  // Testiympäristössä ei ole liitepalvelua, joten tallennetut liitteet lisätään hakemukseen
+  // vasta selaimessa ja allekirjoitettu osoite sekä tallennuspalvelu simuloidaan.
+  const savedAttachmentFieldId = 'pw-tallennettu-liite'
+  const savedImageKey = 'pw-tallennettu-png'
+  // 1 × 1 -kokoinen PNG-kuva. Kuva esikatsellaan, koska testiselaimessa ei ole
+  // PDF-katselinta, joten PDF ladattaisiin välilehden sijaan koneelle.
+  const savedImageContent = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64'
+  )
+  const savedDocumentKey = 'pw-tallennettu-docx'
+
+  const savedAttachmentMetadata = (
+    key: string,
+    filename: string,
+    contentType: string,
+    virusScanStatus = 'done'
+  ) => ({
+    key,
+    filename,
+    'content-type': contentType,
+    size: attachmentContent.length,
+    'virus-scan-status': virusScanStatus,
+    final: true,
+    uploaded: '2026-01-01T00:00:00.000Z',
+  })
+
+  const openApplicationWithSavedAttachments = async (
+    sessionPage: Page,
+    applicationKey: string
+  ): Promise<string[]> => {
+    await sessionPage.route(
+      `**/hakemus/api/oppija/application/${applicationKey}`,
+      async (route) => {
+        const response = await route.fetch()
+        const body = (await response.json()) as {
+          form: { content: FormNode[] }
+          application: { answers: Record<string, unknown>[] }
+        }
+        body.form.content.push({
+          fieldClass: 'formField',
+          fieldType: 'attachment',
+          id: savedAttachmentFieldId,
+          label: { fi: 'Tallennetut liitteet' },
+          metadata: systemMetadata,
+          params: {},
+          validators: [],
+        })
+        body.application.answers.push({
+          key: savedAttachmentFieldId,
+          fieldType: 'attachment',
+          label: { fi: 'Tallennetut liitteet' },
+          value: [
+            savedAttachmentMetadata(
+              savedImageKey,
+              'tallennettu.png',
+              'image/png'
+            ),
+            savedAttachmentMetadata(
+              savedDocumentKey,
+              'tallennettu.docx',
+              'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+            ),
+            savedAttachmentMetadata(
+              'pw-tarkastamaton-pdf',
+              'tarkastamaton.pdf',
+              'application/pdf',
+              'not_started'
+            ),
+          ],
+        })
+        await route.fulfill({ response, json: body })
+      }
+    )
+    const signedUrlRequests: string[] = []
+    await sessionPage.route(
+      '**/hakemus/api/files/*/signed-download**',
+      (route) => {
+        const url = new URL(route.request().url())
+        signedUrlRequests.push(`${url.pathname}${url.search}`)
+        const key = url.pathname.split('/').slice(-2)[0]
+        return route.fulfill({ json: { url: `/pw-s3/${key}` } })
+      }
+    )
+    await sessionPage.context().route('**/pw-s3/**', (route) =>
+      route.fulfill({
+        status: 200,
+        body: route.request().url().endsWith(savedImageKey)
+          ? savedImageContent
+          : attachmentContent,
+      })
+    )
+    await sessionPage.goto(`/hakemus/auth/application/${applicationKey}`)
+    await sessionPage.getByRole('button', { name: 'Selvä' }).click()
+    return signedUrlRequests
+  }
+
+  const isObjectUrlReleased = (page: Page, url: string) =>
+    page.evaluate(async (objectUrl) => {
+      try {
+        await fetch(objectUrl)
+        return false
+      } catch {
+        return true
+      }
+    }, url)
+
+  const savedAttachmentRow = (page: Page, filename: string) =>
+    page
+      .locator('.application__attachment-filename-list-item')
+      .filter({ hasText: filename })
+
+  const savedPreviewButton = (row: Locator) =>
+    row.getByRole('button', {
+      name: 'Esikatsele liite (avautuu uuteen välilehteen)',
+    })
+
+  const savedDownloadButton = (row: Locator) =>
+    row.getByRole('button', { name: 'Lataa liite' })
+
+  test('tallennetun liitteen voi esikatsella ja ladata vahvasti tunnistautuneena', async ({
+    browser,
+  }) => {
+    const sessionPage = await browser.newPage()
+    const applicationKey = await submitApplicationWithSession(sessionPage)
+    const signedUrlRequests = await openApplicationWithSavedAttachments(
+      sessionPage,
+      applicationKey
+    )
+
+    const imageRow = savedAttachmentRow(sessionPage, 'tallennettu.png')
+    const documentRow = savedAttachmentRow(sessionPage, 'tallennettu.docx')
+    await expect(savedPreviewButton(imageRow)).toHaveAccessibleDescription(
+      /tallennettu\.png/
+    )
+    await expect(savedDownloadButton(imageRow)).toBeVisible()
+    // Esikatselun vihjeessä on uuden ikkunan kuvake
+    await expect(
+      imageRow
+        .locator('.application__attachment-action-tooltip')
+        .filter({ hasText: 'Esikatsele liite' })
+        .locator('.zmdi-open-in-new')
+    ).toHaveCount(1)
+    // Liitettä, jota selain ei osaa näyttää, voi vain ladata
+    await expect(savedPreviewButton(documentRow)).toHaveCount(0)
+    await expect(savedDownloadButton(documentRow)).toBeVisible()
+    // Liitettä, jonka virustarkistus on kesken, ei voi vielä avata
+    const unscannedRow = savedAttachmentRow(sessionPage, 'tarkastamaton.pdf')
+    await expect(unscannedRow).toBeVisible()
+    await expect(savedDownloadButton(unscannedRow)).toHaveCount(0)
+    // Tiedostoa ei haeta ennen kuin hakija avaa sen
+    expect(signedUrlRequests).toEqual([])
+
+    // Esikatselu avautuu uuteen välilehteen selaimen muistista
+    const [previewTab] = await Promise.all([
+      sessionPage.context().waitForEvent('page'),
+      savedPreviewButton(imageRow).click(),
+    ])
+    await expect.poll(() => previewTab.url()).toMatch(/^blob:/)
+    expect(await previewTab.evaluate(() => window.opener)).toBeNull()
+    const previewUrl = previewTab.url()
+    expect((await fetchBlob(sessionPage, previewUrl)).type).toBe('image/png')
+    expect(signedUrlRequests).toEqual([
+      `/hakemus/api/files/${savedImageKey}/signed-download?application-key=${applicationKey}`,
+    ])
+    await previewTab.close()
+
+    // Lataus käyttää jo haettua kopiota ja näyttää muistutuksen
+    const [download] = await Promise.all([
+      sessionPage.waitForEvent('download'),
+      savedDownloadButton(imageRow).click(),
+    ])
+    expect(download.suggestedFilename()).toBe('tallennettu.png')
+    expect(signedUrlRequests).toHaveLength(1)
+    const dialog = sessionPage.getByRole('dialog', {
+      name: 'Liite ladattiin onnistuneesti',
+    })
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: 'Sulje' }).last().click()
+    await expect(dialog).toBeHidden()
+
+    // Muun tiedoston lataus hakee sen erikseen ja tallentaa sen yleisellä tyypillä
+    const [documentDownload] = await Promise.all([
+      sessionPage.waitForEvent('download'),
+      savedDownloadButton(documentRow).click(),
+    ])
+    expect(documentDownload.suggestedFilename()).toBe('tallennettu.docx')
+    expect(signedUrlRequests).toHaveLength(2)
+    await sessionPage.keyboard.press('Escape')
+
+    // Liitteen poisto vapauttaa sen kopion
+    await imageRow.getByRole('button', { name: 'Poista liite' }).click()
+    await sessionPage.getByRole('button', { name: 'Vahvista poisto' }).click()
+    await expect
+      .poll(() => isObjectUrlReleased(sessionPage, previewUrl))
+      .toBe(true)
+
+    await sessionPage.close()
+  })
+
+  test('tallennetun liitteen kopio vapautetaan, kun istunto päättyy', async ({
+    browser,
+  }) => {
+    const sessionPage = await browser.newPage()
+    const applicationKey = await submitApplicationWithSession(sessionPage)
+    await openApplicationWithSavedAttachments(sessionPage, applicationKey)
+    const imageRow = savedAttachmentRow(sessionPage, 'tallennettu.png')
+
+    const [previewTab] = await Promise.all([
+      sessionPage.context().waitForEvent('page'),
+      savedPreviewButton(imageRow).click(),
+    ])
+    await expect.poll(() => previewTab.url()).toMatch(/^blob:/)
+    const previewUrl = previewTab.url()
+    await previewTab.close()
+
+    // Istunto tarkistetaan, kun hakija palaa välilehdelle, ja päättynyt istunto
+    // huomataan heti
+    await sessionPage.route('**/hakemus/auth/session', (route) =>
+      route.fulfill({ json: { 'logged-in': false } })
+    )
+    const sessionCheck = sessionPage.waitForRequest(isSessionRequest)
+    await sessionPage.evaluate(() =>
+      document.dispatchEvent(new Event('visibilitychange'))
+    )
+    await sessionCheck
+    await expect(savedDownloadButton(imageRow)).toHaveCount(0)
+    await expect
+      .poll(() => isObjectUrlReleased(sessionPage, previewUrl))
+      .toBe(true)
+
+    await sessionPage.close()
+  })
+
+  test('tallennetun liitteen avauksen epäonnistumisesta näytetään virhe', async ({
+    browser,
+  }) => {
+    const sessionPage = await browser.newPage()
+    const applicationKey = await submitApplicationWithSession(sessionPage)
+    await openApplicationWithSavedAttachments(sessionPage, applicationKey)
+    await sessionPage.unroute('**/hakemus/api/files/*/signed-download**')
+    await sessionPage.route(
+      '**/hakemus/api/files/*/signed-download**',
+      (route) =>
+        route.fulfill({ status: 404, json: { error: 'No attachment found' } })
+    )
+    const imageRow = savedAttachmentRow(sessionPage, 'tallennettu.png')
+
+    const [previewTab] = await Promise.all([
+      sessionPage.context().waitForEvent('page'),
+      savedPreviewButton(imageRow).click(),
+    ])
+    // Esikatselua varten avattu välilehti suljetaan
+    await expect.poll(() => previewTab.isClosed()).toBe(true)
+    await expect(imageRow.getByRole('alert')).toHaveText(
+      'Liitteen avaaminen epäonnistui. Yritä uudelleen.'
+    )
 
     await sessionPage.close()
   })

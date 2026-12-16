@@ -43,6 +43,10 @@
    (s/optional-key :local-id)      s/Str
    (s/optional-key :object-url)    s/Str
    (s/optional-key :previewable?)  s/Bool
+   (s/optional-key :content-type)  s/Str
+   (s/optional-key :virus-scan-status) s/Str
+   (s/optional-key :fetching?)     s/Bool
+   (s/optional-key :fetch-failed?) s/Bool
    (s/optional-key :locked)        s/Bool})
 
 (s/defschema Values
