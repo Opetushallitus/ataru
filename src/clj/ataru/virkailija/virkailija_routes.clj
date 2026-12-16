@@ -1108,8 +1108,8 @@
                                               " käsittely ei ole sallittu")})))
 
       (api/POST "/mass-information-request" {session :session}
-        :body [body {:message-and-subject {:message s/Str
-                                           :subject s/Str}
+        :body [body {:message-and-subject {:message ataru-schema/InformationRequestMessage
+                                           :subject ataru-schema/InformationRequestSubject}
                      :add-update-link     s/Bool
                      :recipient-target    ataru-schema/InformationRequestRecipientTarget
                      :application-keys    [s/Str]}]

@@ -1,5 +1,6 @@
 (ns ataru.schema.form-schema
   (:require [ataru.application.review-states :as review-states]
+            [ataru.constants :as constants]
             [ataru.component-data.kk-application-payment-module :as payment-module]
             [ataru.application.field-types :refer [form-fields]]
             [ataru.schema.button-schema :as button-schema]
@@ -964,17 +965,26 @@
 (s/defschema PermissionCheckResponseDto {:accessAllowed s/Bool
                                          (s/optional-key :errorMessage) s/Str})
 
-(defn- length-at-most-200 [s]
-  (<= (count s) 200))
-
 (def information-request-recipient-targets #{"hakija" "huoltajat" "hakija_ja_huoltajat"})
 
 (s/defschema InformationRequestRecipientTarget (apply s/enum information-request-recipient-targets))
 
+(defn- not-blank? [s]
+  (not (string/blank? s)))
+
+(defn- information-request-subject-length-allowed? [s]
+  (<= (count s) constants/information-request-subject-max-length))
+
+(s/defschema InformationRequestSubject (s/constrained (s/constrained s/Str not-blank? 'not-blank)
+                                                      information-request-subject-length-allowed?
+                                                      'at-most-120-characters))
+
+(s/defschema InformationRequestMessage (s/constrained s/Str not-blank? 'not-blank))
+
 (s/defschema NewInformationRequest (s/constrained
-                                     {:subject         (s/constrained s/Str length-at-most-200)
+                                     {:subject         InformationRequestSubject
                                       :recipient-target InformationRequestRecipientTarget
-                                      :message         s/Str
+                                      :message         InformationRequestMessage
                                       :application-key s/Str
                                       :add-update-link s/Bool
                                       (s/optional-key :single-message) s/Bool
