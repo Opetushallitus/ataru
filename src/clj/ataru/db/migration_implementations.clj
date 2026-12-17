@@ -8,6 +8,7 @@
             [ataru.db.migrations.application-migration-store :as migration-app-store]
             [ataru.db.migrations.form-migration-store :as migration-form-store]
             [ataru.forms.form-store :as store]
+            [ataru.kk-application-payment.utils :as payment-utils]
             [ataru.kayttooikeus-service.kayttooikeus-service :as kayttooikeus-service]
             [ataru.koodisto.koodisto :as koodisto]
             [ataru.koodisto.koodisto-db-cache :as koodisto-cache]
@@ -495,3 +496,17 @@
                       (migration-app-store/insert-1.100-application
                         conn
                         (assoc new-application :form_id id))))))))))))
+
+(defn add-payment-module-rules-to-person-info
+  "Lisää hakemusmaksumoduulin sisältäville lomakkeille kansalaisuuskenttään moduulin piilottavat säännöt ja
+   poistaa Suomen kansalaisuuden oletuksena. Koskee lomakkeita, joille maksumoduuli on kopioitu editorissa.
+   Uusi versio tallennetaan vain lomakkeille, joiden sisältö muuttuu. Lomake haetaan kyselyllä, joka palauttaa
+   myös lukitustiedot, jotta lukittu lomake pysyy lukittuna."
+  []
+  (doseq [form-key (migration-form-store/get-latest-form-keys-with-payment-module)
+          :let [form         (store/fetch-by-key-for-kk-payment-module-job form-key)
+                updated-form (payment-utils/ensure-payment-module-person-info form)]]
+    (if (= (:content form) (:content updated-form))
+      (log/info "Payment module person info: form" form-key (:id form) "already up to date")
+      (do (log/info "Payment module person info: updating form" form-key (:id form))
+          (store/create-form-or-increment-version! updated-form migration-session @audit-logger)))))

@@ -1,7 +1,8 @@
 (ns ataru.kk-application-payment.utils
   (:require [ataru.component-data.kk-application-payment-module :refer [kk-application-payment-module
                                                                         kk-application-payment-wrapper-key]]
-            [ataru.component-data.person-info-module :refer [person-info-module]]
+            [ataru.component-data.person-info-module :refer [person-info-module
+                                                             payment-module-nationality-visibility-conditions]]
             [ataru.config.core :refer [config]]
             [ataru.email.email-util :as email-util]
             [ataru.translations.translation-util :as translations]
@@ -10,7 +11,8 @@
             [ataru.time :as time]
             [selmer.parser :as selmer]
             [taoensso.timbre :as log]
-            [clojure.string :as s]))
+            [clojure.string :as s]
+            [clojure.walk]))
 
 (def payment-config
   (get config :kk-application-payments))
@@ -119,6 +121,44 @@
         ; lisätään maksumoduuli hakukohde ja henkilötieto-osioiden jälkeen:
         updated-content (concat (take index-to-insert updated-content) [payment-section] (drop index-to-insert updated-content))]
     (assoc form :content updated-content)))
+
+(defn- nationality-field? [x]
+  (and (map? x)
+       (some? (:id x))
+       (= "nationality" (name (:id x)))
+       (contains? x :koodisto-source)))
+
+(defn- add-payment-module-rules-to-nationality [field]
+  (-> field
+      (update :section-visibility-conditions
+              (fn [conditions]
+                (vec (distinct (concat conditions payment-module-nationality-visibility-conditions)))))
+      (update :koodisto-source dissoc :default-option)))
+
+(defn- payment-module-person-info-section [section]
+  (clojure.walk/prewalk #(if (nationality-field? %)
+                           (add-payment-module-rules-to-nationality %)
+                           %)
+                        section))
+
+(defn ensure-payment-module-person-info
+  "Varmistaa, että hakemusmaksumoduulin sisältävän lomakkeen henkilötieto-osio piilottaa moduulin
+   Suomen ja Ahvenanmaan kansalaisilta eikä tarjoa Suomea kansalaisuuden oletuksena.
+
+   Kansalaisuuskenttä muutetaan samanlaiseksi kuin maksumoduulin henkilötietomoduulissa. Henkilötietomoduulin
+   tunniste säilyy, koska editori viittaa osioihin tunnisteella eikä lataa lomaketta uudelleen tallennuksen
+   jälkeen. Maksumoduuliin ei kosketa, joten lomakkeelle muokatut ohjetekstit säilyvät. Lomake ilman
+   maksumoduulia palautetaan sellaisenaan."
+  [form]
+  (if (has-payment-module? form)
+    (update form :content
+            (fn [sections]
+              (mapv (fn [section]
+                      (if (= :person-info (keyword (:module section)))
+                        (payment-module-person-info-section section)
+                        section))
+                    sections)))
+    form))
 
 (defn update-payment-module-in-form
   [form]

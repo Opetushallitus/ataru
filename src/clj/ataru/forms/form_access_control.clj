@@ -116,7 +116,9 @@
 (defn post-form [form session tarjonta-service organization-service audit-logger]
   (let [organization-oids (map :oid (get-organizations-with-edit-rights session))
         first-org-oid     (first organization-oids)
-        form-with-org     (assoc form :organization-oid (or (:organization-oid form) first-org-oid))]
+        form-with-org     (-> form
+                              (assoc :organization-oid (or (:organization-oid form) first-org-oid))
+                              (payment-utils/ensure-payment-module-person-info))]
     (check-form-field-id-duplicates form)
     (check-edit-authorization
      form-with-org
