@@ -385,6 +385,13 @@
       :summary "Get content for form"
       (ok (form-store/fetch-form id)))
 
+    (api/GET "/forms/:form-key/hakuaika-alkanut" {session :session}
+      :path-params [form-key :- s/Str]
+      :return {:hakuaika-alkanut s/Bool}
+      :summary "Has hakuaika started in any haku or hakukohde using the form"
+      (ok {:hakuaika-alkanut (boolean (access-controlled-form/hakuaika-alkanut-for-editor?
+                                        form-key session tarjonta-service organization-service))}))
+
     (api/PUT "/forms/:id" {session :session}
       :summary "Edit form content"
       :path-params [id :- Long]
