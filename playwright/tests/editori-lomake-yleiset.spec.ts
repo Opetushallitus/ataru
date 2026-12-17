@@ -115,6 +115,15 @@ test.describe('Lomake-editori Yleiset asetukset -osio', () => {
     )
     const superuserLomakkeenId = unsafeFoldOption(superuserLomake.lomakkeenId)
 
+    await teeJaOdotaLomakkeenTallennusta(
+      superuserPage,
+      superuserLomakkeenId,
+      async () => {
+        const nameInput = superuserPage.getByTestId('form-name-input')
+        await nameInput.fill('Testilomake superuser')
+      }
+    )
+
     const toggleAllowOnlyYhteishaku =
       haeToggleAllowOnlyYhteishaku(superuserPage)
 
