@@ -2579,6 +2579,12 @@
    :only-edited-hakutoiveet-unedited                         {:fi "Muokkaamattomat"
                                                               :sv "Oredigerad"
                                                               :en "Unedited"}
+   :only-payment-obligated                                   {:fi "Lukuvuosimaksuvelvolliset"
+                                                              :sv "Läsårsavgiftsskyldiga"
+                                                              :en "Obligated to pay tuition fees"}
+   :only-payment-obligated-obligated                         {:fi "Hae lukuvuosimaksuvelvolliset"
+                                                              :sv "Sök läsårsavgiftsskyldiga"
+                                                              :en "Search for those obligated to pay tuition fees"}
    :active-status-active                                     {:fi "Aktiiviset"
                                                               :sv "Aktiva"
                                                               :en "Actives"}
