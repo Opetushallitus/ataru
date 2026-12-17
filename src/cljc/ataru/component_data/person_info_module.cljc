@@ -70,6 +70,17 @@
                                                     {:toggle-ssn-based-fields-without-gender nil})
                                  :koodisto-source {:uri "maatjavaltiot2" :version 2 :default-option "Suomi"}})]})))
 
+(def payment-module-nationality-visibility-conditions
+  "Kansalaisuuskentän säännöt, jotka piilottavat hakemusmaksumoduulin Suomen ja Ahvenanmaan kansalaisilta."
+  [{:section-name kk-application-payment-wrapper-key
+    :condition    {:comparison-operator "="
+                   :data-type           "str"
+                   :answer-compared-to  finland-country-code}}
+   {:section-name kk-application-payment-wrapper-key
+    :condition    {:comparison-operator "="
+                   :data-type           "str"
+                   :answer-compared-to  aland-country-code}}])
+
 (defn ^:private nationality-component-for-application-payment
   [metadata gender?]
   (-> (component/question-group metadata)
@@ -78,14 +89,7 @@
                                  :options         []
                                  :id              :nationality
                                  :validators      [:required]
-                                 :section-visibility-conditions [{:section-name kk-application-payment-wrapper-key
-                                                                  :condition {:comparison-operator "="
-                                                                              :data-type "str"
-                                                                              :answer-compared-to finland-country-code}}
-                                                                 {:section-name kk-application-payment-wrapper-key
-                                                                  :condition {:comparison-operator "="
-                                                                              :data-type "str"
-                                                                              :answer-compared-to aland-country-code}}]
+                                 :section-visibility-conditions payment-module-nationality-visibility-conditions
                                  :rules           (if gender?
                                                     {:toggle-ssn-based-fields nil}
                                                     {:toggle-ssn-based-fields-without-gender nil})
