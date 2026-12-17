@@ -140,6 +140,21 @@
    :check-answers                               {:fi ["Tarkista " " tietoa"]
                                                  :sv ["Kontrollera " " uppgifter"]
                                                  :en ["Check " " answers"]}
+   :attachment-action-preview                   {:fi "Esikatsele liite"
+                                                 :sv "Förhandsgranska bilagan"
+                                                 :en "Preview attachment"}
+   :attachment-action-download                  {:fi "Lataa liite"
+                                                 :sv "Ladda ner bilagan"
+                                                 :en "Download attachment"}
+   :attachment-action-remove                    {:fi "Poista liite"
+                                                 :sv "Ta bort bilagan"
+                                                 :en "Remove attachment"}
+   :attachment-downloaded-title                 {:fi "Liite ladattiin onnistuneesti"
+                                                 :sv "Bilagan har laddats ner"
+                                                 :en "Attachment downloaded"}
+   :attachment-downloaded-notice                {:fi "Jos latasit tiedoston yhteiskäyttöiselle tietokoneelle, muista poistaa se käytön jälkeen."
+                                                 :sv "Om du laddade ner filen till en gemensam dator, kom ihåg att radera den efter användningen."
+                                                 :en "If you downloaded the file to a shared computer, remember to delete it afterwards."}
    :clear                                       {:fi "Tyhjennä"
                                                  :sv "Töm"
                                                  :en "Clear"}
