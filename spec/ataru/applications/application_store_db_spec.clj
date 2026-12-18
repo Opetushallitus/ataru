@@ -841,3 +841,23 @@
           result          (store/remove-review-note stored note-session audit-logger)]
       (should-be-nil result)
       (should= 0 (count (test-utils/audit-entries-for audit-entries "poisto"))))))
+
+(describe "get-nationalities-for-applications"
+  (tags :unit :database)
+
+  (it "returns the nationalities answered in each application"
+    (let [with-nationalities (fn [nationalities]
+                               (update fixtures/person-info-form-application :answers
+                                       (partial map #(if (= "nationality" (:key %))
+                                                       (assoc % :value nationalities)
+                                                       %))))
+          [id-1 id-2 id-3]   (unit-test-db/init-db-fixture
+                               form-fixtures/person-info-form
+                               [(with-nationalities [["784"]])
+                                (with-nationalities [["784"] ["246"]])
+                                (with-nationalities [[""]])])]
+      (should= {id-1 #{"784"} id-2 #{"784" "246"}}
+               (store/get-nationalities-for-applications [id-1 id-2 id-3]))))
+
+  (it "returns an empty map when there are no applications"
+    (should= {} (store/get-nationalities-for-applications []))))
