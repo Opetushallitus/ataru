@@ -402,7 +402,9 @@
                                             {:decision-text-3 (:decision-text-3-reminder translations)}))
         subject                         (case origin
                                           "tutu" (str (:subject-prefix translations) ": " (:header translations))
-                                          "astu" (:subject translations))
+                                          "astu" (if (= (:order-id-prefix params) "YKIAR")
+                                                   (:subject-ykiar translations)
+                                                   (:subject translations)))
         subject-full                    (if (:reminder params)
                                           (str (:reminder-subject-prefix translations) ": " subject)
                                           subject)

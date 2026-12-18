@@ -6,7 +6,10 @@
             [ataru.time :as t]
             [ataru.time.format :as time-format]
             [ataru.attachment-deadline.attachment-deadline-service :as attachment-deadline-service]
-            [speclj.core :refer [describe it should=]]
+            [ataru.applications.application-store :as application-store]
+            [ataru.forms.form-store :as form-store]
+            [ataru.translations.texts :refer [astu-decision-email]]
+            [speclj.core :refer [describe it should= should-not=]]
             [ataru.ohjausparametrit.mock-ohjausparametrit-service :refer [->MockOhjausparametritService]]
             [clojure.string :as str]))
 
@@ -27,7 +30,40 @@
                              :value ["huoltaja@testaaja.fi"]
                              :fieldType "textField"}))))
 
+(defn- create-astu-decision-emails [order-id-prefix]
+  (with-redefs [application-store/get-application    (fn [_] {:key     "1.2.246.562.11.00000000000000000001"
+                                                                  :lang    "fi"
+                                                                  :form    1
+                                                                  :answers [{:key "email" :value "tiina@testaaja.fi"}]})
+                form-store/get-organization-oid-by-id (constantly "1.2.246.562.10.00000000001")]
+    (doall
+      (email/create-decision-email {:origin          "astu"
+                                    :application-id  1
+                                    :lang            "fi"
+                                    :form-name       "Testilomake"
+                                    :payment-url     "https://localhost/maksut?secret=foobar"
+                                    :amount          100.00
+                                    :due-date        "2026-01-31"
+                                    :order-id-prefix order-id-prefix
+                                    :order-id        (str order-id-prefix "1")}))))
+
 (describe "application email"
+  (it "creates astu decision email with YKIAR subject when order-id-prefix is YKIAR"
+    (let [emails (create-astu-decision-emails "YKIAR")
+          email  (first emails)]
+      (should= 1 (count emails))
+      (should= ["tiina@testaaja.fi"] (:recipients email))
+      (should= (get-in astu-decision-email [:subject-ykiar :fi]) (:subject email))
+      (should-not= (get-in astu-decision-email [:subject :fi]) (:subject email))))
+
+  (it "creates astu decision email with default subject when order-id-prefix is not YKIAR"
+    (let [emails (create-astu-decision-emails "OTR")
+          email  (first emails)]
+      (should= 1 (count emails))
+      (should= ["tiina@testaaja.fi"] (:recipients email))
+      (should= (get-in astu-decision-email [:subject :fi]) (:subject email))
+      (should-not= (get-in astu-decision-email [:subject-ykiar :fi]) (:subject email))))
+
   (it "creates guardian confirmation email for an unauthenticated minor applicant"
     (let [application (assoc (minor-application nil)
                              :secret "guardian-test-secret")
