@@ -575,6 +575,12 @@
    :internal-server-error                       {:fi "Hups, jotain meni pieleen. Jos ongelma toistuu, ole yhteydessä siihen oppilaitokseen, johon yrität hakea."
                                                  :sv "Oj, något gick fel. Om problemet kvarstår, vänligen kontakta den läroanstalten du försöker ansöka till."
                                                  :en "Oops, something went wrong. If the problem persists, contact the educational institution you are trying to apply to."}
+   :oppija-edit-session-not-found               {:fi "Muutoksia ei tallennettu, koska istuntosi ei ole enää voimassa. Avaa hakemus uudelleen Oma Opintopolusta ja tee muutokset uudelleen."
+                                                 :sv "Ändringarna sparades inte eftersom din session inte längre är giltig. Öppna ansökan på nytt via Min Studieinfo och gör ändringarna på nytt."
+                                                 :en "Your changes were not saved because your session is no longer valid. Open the application again in My Studyinfo and make the changes again."}
+   :application-modified-after-opening          {:fi "Muutoksia ei tallennettu, koska hakemusta on muokattu sen avaamisen jälkeen, esimerkiksi toisessa selainikkunassa. Avaa hakemus uudelleen ja tee muutokset uudelleen."
+                                                 :sv "Ändringarna sparades inte eftersom ansökan har ändrats efter att den öppnades, till exempel i ett annat webbläsarfönster. Öppna ansökan på nytt och gör ändringarna på nytt."
+                                                 :en "Your changes were not saved because the application has been edited after you opened it, for example in another browser window. Open the application again and make the changes again."}
    :oppija-session-not-found                    {:fi "Hakemuksesi tallentaminen ei onnistunut, koska istuntosi ei ole enää voimassa. Voit lähettää uuden hakemuksen kirjautumalla uudelleen tai ilman kirjautumista."
                                                  :sv "Din ansökan kunde inte sparas eftersom din session har utgått. Du kan skicka en ny ansökan genom att logga in på nytt eller utan inloggning."
                                                  :en "Your session has expired and your application has not been saved. You can send a new application by logging in again. You can also send a new application without identification."}

@@ -468,6 +468,64 @@ WHERE las.secret = :secret AND
                   WHERE las2.application_key = las.application_key AND
                         las2.id > las.id);
 
+-- name: yesql-get-application-owner-info-by-key
+-- Tiedot, joilla tarkistetaan, kuuluuko hakemus kirjautuneelle oppijalle
+SELECT
+  a.key,
+  a.person_oid,
+  a.ssn,
+  ((SELECT fa.tunnistautuminen FROM applications AS fa WHERE fa.key = a.key ORDER BY fa.id ASC LIMIT 1)->'session'->'data'->>'auth-type') AS auth_type,
+  ((SELECT fa.tunnistautuminen FROM applications AS fa WHERE fa.key = a.key ORDER BY fa.id ASC LIMIT 1)->'session'->'data'->>'eidas-id') AS eidas_id
+FROM applications AS a
+WHERE a.key = :application_key AND
+      NOT EXISTS (SELECT 1
+                  FROM applications AS a2
+                  WHERE a2.key = a.key AND
+                        a2.id > a.id);
+
+-- name: yesql-get-latest-application-by-key-for-oppija
+-- Hakemuksen viimeisin versio oppijan sessiopohjaista muokkausta varten. Palauttaa samat tiedot kuin
+-- yesql-get-latest-application-by-secret.
+SELECT
+  a.id,
+  a.person_oid,
+  a.key,
+  a.lang,
+  a.form_id AS form,
+  a.created_time,
+  (SELECT content
+   FROM answers_as_content
+   WHERE application_id = a.id) AS content,
+  a.haku,
+  a.hakukohde,
+  f.key     AS form_key,
+  ((SELECT fa.tunnistautuminen FROM applications AS fa WHERE fa.key = a.key ORDER BY fa.id ASC LIMIT 1)->'session'->'data'->'auth-type') as tunnistautuminen
+FROM applications AS a
+JOIN forms AS f ON a.form_id = f.id
+WHERE a.key = :application_key AND
+      NOT EXISTS (SELECT 1
+                  FROM applications AS a2
+                  WHERE a2.key = a.key AND
+                        a2.id > a.id);
+
+-- name: yesql-get-latest-version-by-key-lock-for-update
+SELECT a.id,
+       a.key,
+       a.lang,
+       a.form_id AS form,
+       a.created_time,
+       (SELECT content
+        FROM answers_as_content
+        WHERE application_id = a.id) AS content,
+       a.haku,
+       a.hakukohde,
+       a.person_oid
+FROM applications AS a
+WHERE id = (SELECT max(id)
+            FROM applications
+            WHERE key = :application_key)
+FOR UPDATE;
+
 -- name: yesql-get-latest-application-by-virkailija-secret
 SELECT
   a.id,
