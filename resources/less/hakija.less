@@ -1352,6 +1352,44 @@ th.application__readonly-adjacent--header {
   flex-direction: column;
 }
 
+.application__form-single-choice-label-row {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: baseline;
+  column-gap: 16px;
+  max-width: 610px;
+}
+
+// Linkkimäinen "Tyhjennä valinta" -painike. @primary-green-700 (#3A7A10)
+// valkoisella taustalla on kontrastiltaan 5.3:1 (WCAG AA vaatii 4.5:1).
+.application__form-single-choice-clear-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  margin: 0 0 6px 0;
+  padding: 0 2px;
+  border: none;
+  background: none;
+  color: @primary-green-700;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+
+  i {
+    font-size: 18px;
+  }
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    .accessible-focus-ring();
+    border-radius: 2px;
+  }
+}
+
 .application__form-single-choice-button + label {
   .primary-button;
   align-items: center;
