@@ -299,7 +299,7 @@
         (some? duplikoitu-followup-hakukohde-oid) (assoc :duplikoitu-followup-hakukohde-oid duplikoitu-followup-hakukohde-oid)))))
 
 (defn create-application-to-submit [application form lang strict-warnings-on-unchanged-edits? session-data]
-  (let [{secret :secret virkailija-secret :virkailija-secret} application]
+  (let [{secret :secret virkailija-secret :virkailija-secret oppija-edit-key :oppija-edit-key} application]
     (cond-> {:form      (:id form)
              :strict-warnings-on-unchanged-edits? (if (nil? strict-warnings-on-unchanged-edits?)
                                                     true
@@ -317,6 +317,12 @@
             (some? (get application :selection-id)) (assoc :selection-id (get application :selection-id))
 
             (some? secret) (assoc :secret secret)
+
+            (some? oppija-edit-key) (assoc :key oppija-edit-key)
+
+            ; Avatun version id, jotta palvelin voi hylätä tallennuksen, jos hakemusta on muokattu välillä
+            (and (some? oppija-edit-key)
+                 (some? (:version-id application))) (assoc :id (:version-id application))
 
             (some? virkailija-secret) (assoc :virkailija-secret virkailija-secret))))
 
