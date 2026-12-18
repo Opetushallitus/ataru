@@ -10,8 +10,8 @@
             [ataru.test-utils :as test-utils]
             [ataru.util :as util]
             [clojure.java.jdbc :as jdbc]
-            [speclj.core :refer [after around around-all before context describe it should-be-nil
-                                 should-contain should-not-be-nil should= should== tags]]
+            [speclj.core :refer [after around around-all before context describe it should should-not should-be-nil
+                                 should-contain should-not-be-nil should-not= should= should== tags]]
             [yesql.core :as sql]))
 
 (declare yesql-upsert-virkailija<!)
@@ -841,3 +841,67 @@
           result          (store/remove-review-note stored note-session audit-logger)]
       (should-be-nil result)
       (should= 0 (count (test-utils/audit-entries-for audit-entries "poisto"))))))
+
+
+(defn- application-versions-by-key [application-key]
+  (jdbc/with-db-transaction [conn {:datasource (db/get-datasource :db)}]
+    (jdbc/query conn ["select id, tunnistautuminen from applications where key = ? order by id" application-key])))
+
+(defn- delete-application-versions! [application-key]
+  (doseq [{:keys [id]} (application-versions-by-key application-key)]
+    (delete-application! id)))
+
+(describe "application authentication"
+  (tags :unit :database)
+
+  (it "stores authentication separately for each version and reads it from the first version"
+    (let [haku-oid       "1.2.246.562.29.00000000000000099901"
+          eidas-id       "FI/SE/eidas-test-id"
+          oppija-session {:key       "oppija-session-key"
+                          :logged-in true
+                          :data      {:auth-type "eidas"
+                                      :eidas-id  eidas-id}}
+          form-fixture   (update form-fixtures/person-info-form :content concat (:content form-fixtures/attachment-test-form))
+          _              (unit-test-db/init-db-fixture form-fixture)
+          first-id       (:id (store/add-application (-> (dissoc application :key)
+                                                         (assoc :haku haku-oid
+                                                                :form (:id form-fixture)
+                                                                :answers (-> application :content :answers)))
+                                                     []
+                                                     form-fixtures/attachment-test-form
+                                                     {}
+                                                     audit-logger
+                                                     oppija-session))
+          application-key (find-application-key-by-id first-id)]
+      (try
+        (store/update-application (store/get-application first-id)
+                                  []
+                                  form-fixtures/attachment-test-form
+                                  {}
+                                  audit-logger
+                                  nil)
+        ; Hakijan muokkaus salaisuudella välittää tyhjän istunnon
+        (store/update-application (store/get-application first-id)
+                                  []
+                                  form-fixtures/attachment-test-form
+                                  {}
+                                  audit-logger
+                                  {})
+        (let [[first-version virkailija-version latest-version] (application-versions-by-key application-key)
+              latest-id                      (:id latest-version)]
+          (should-not= first-id latest-id)
+          (should= {:session nil} (:tunnistautuminen virkailija-version))
+          (should= "eidas" (get-in (:tunnistautuminen first-version) [:session :data :auth-type]))
+          (should-not (contains? (get-in first-version [:tunnistautuminen :session]) :key))
+          (should= {:session nil} (:tunnistautuminen latest-version))
+          (should= "eidas" (:tunnistautuminen (store/get-application latest-id)))
+          (should= eidas-id (:eidas-id (store/get-application latest-id)))
+          (should= "eidas" (:tunnistautuminen (store/get-latest-application-by-key application-key)))
+          (should= "eidas" (:tunnistautuminen (store/get-latest-application-by-secret
+                                                (:secret (store/get-application latest-id)))))
+          (should (:has-applied (store/has-eidas-applied haku-oid eidas-id)))
+          (should= ["eidas"] (mapv :tunnistautuminen (store/get-application-heading-list
+                                                       {:application-oid application-key}
+                                                       {:order-by "applicant-name" :order "asc"}))))
+        (finally
+          (delete-application-versions! application-key))))))
