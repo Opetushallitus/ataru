@@ -581,6 +581,12 @@
    :application-modified-after-opening          {:fi "Muutoksia ei tallennettu, koska hakemusta on muokattu sen avaamisen jälkeen, esimerkiksi toisessa selainikkunassa. Avaa hakemus uudelleen ja tee muutokset uudelleen."
                                                  :sv "Ändringarna sparades inte eftersom ansökan har ändrats efter att den öppnades, till exempel i ett annat webbläsarfönster. Öppna ansökan på nytt och gör ändringarna på nytt."
                                                  :en "Your changes were not saved because the application has been edited after you opened it, for example in another browser window. Open the application again and make the changes again."}
+   :virkailija-session-not-found                {:fi "Virkailijan istunto on päättynyt. Avaa hakemus uudelleen virkailijan näkymästä."
+                                                 :sv "Tjänstemannens session har gått ut. Öppna ansökan på nytt i tjänstemannavyn."
+                                                 :en "The official's session has ended. Open the application again from the officials' view."}
+   :virkailija-session-not-authorized           {:fi "Sinulla ei ole oikeutta muokata tätä hakemusta."
+                                                 :sv "Du har inte rätt att ändra denna ansökan."
+                                                 :en "You do not have the right to modify this application."}
    :oppija-session-not-found                    {:fi "Hakemuksesi tallentaminen ei onnistunut, koska istuntosi ei ole enää voimassa. Voit lähettää uuden hakemuksen kirjautumalla uudelleen tai ilman kirjautumista."
                                                  :sv "Din ansökan kunde inte sparas eftersom din session har utgått. Du kan skicka en ny ansökan genom att logga in på nytt eller utan inloggning."
                                                  :en "Your session has expired and your application has not been saved. You can send a new application by logging in again. You can also send a new application without identification."}

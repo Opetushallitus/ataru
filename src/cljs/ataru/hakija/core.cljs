@@ -27,6 +27,8 @@
 
 (def ^:private oppija-application-path #"/hakemus/auth/application/([^/]+)/?")
 
+(def ^:private virkailija-application-path #"/hakemus/virkailija/application/([^/]+)/?")
+
 (defn- application-key-from-url
   "Hakemuksen tunniste virheraporttiin: salaisuudella avatessa osoitteen application-key-parametrista,
    istunnolla avatessa polusta."
@@ -34,12 +36,17 @@
   (or (-> (.. js/window -location -href)
           (url/url)
           (get-in [:query "application-key"]))
-      (path-match (cljs-util/get-path) oppija-application-path)))
+      (let [path (cljs-util/get-path)]
+        (or (path-match path oppija-application-path)
+            (path-match path virkailija-application-path)))))
 
 (defn- dispatch-form-load
   []
   (let [path              (cljs-util/get-path)
         oppija-application-key (path-match path oppija-application-path)
+        virkailija-application-key (path-match path virkailija-application-path)
+        virkailija-haku-oid    (path-match path #"/hakemus/virkailija/haku/([^/]+)/?")
+        virkailija-form-key    (path-match path #"/hakemus/virkailija/form/([^/]+)/?")
         hakukohde-oid     (path-match path #"/hakemus/hakukohde/(.+)/?")
         haku-oid          (path-match path #"/hakemus/haku/(.+)/?")
         form-key          (path-match path #"/hakemus/(.+)/?")
@@ -57,6 +64,18 @@
       ; Hakemuksen avaus oppijan sessiolla; tarkistettava ennen lomakeavainta, joka vastaisi myös tätä polkua.
       (u/not-blank? oppija-application-key)
       (re-frame/dispatch [:application/get-application-by-oppija-session oppija-application-key])
+
+      ; Virkailijan istunnolla avattavat sivut; tarkistettava ennen hakua ja lomakeavainta.
+      (u/not-blank? virkailija-application-key)
+      (re-frame/dispatch [:application/get-application-by-virkailija-session
+                          virkailija-application-key
+                          (= "true" (:rewrite query-params))])
+
+      (u/not-blank? virkailija-haku-oid)
+      (re-frame/dispatch [:application/get-latest-form-by-haku virkailija-haku-oid hakukohteet {:virkailija-session {:haku-oid virkailija-haku-oid}}])
+
+      (u/not-blank? virkailija-form-key)
+      (re-frame/dispatch [:application/get-latest-form-by-key virkailija-form-key {:virkailija-session {:form-key virkailija-form-key}}])
 
       (u/not-blank? hakukohde-oid)
       (re-frame/dispatch [:application/get-latest-form-by-hakukohde hakukohde-oid virkailija-secret])

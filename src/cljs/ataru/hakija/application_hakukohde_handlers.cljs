@@ -1,5 +1,6 @@
 (ns ataru.hakija.application-hakukohde-handlers
-  (:require [ataru.hakija.application-hakukohde-util :as hk-util]
+  (:require [ataru.hakija.application :refer [virkailija-mode?]]
+            [ataru.hakija.application-hakukohde-util :as hk-util]
             [ataru.hakija.application-handlers :refer [check-schema-interceptor
                                                        set-field-visibilities
                                                        set-validator-processing]]
@@ -27,7 +28,7 @@
   (fn hakukohde-query-process [db [_ hakukohde-query-atom _]]
     (let [hakukohde-query @hakukohde-query-atom
           lang (-> db :form :selected-language)
-          virkailija? (some? (get-in db [:application :virkailija-secret]))
+          virkailija? (virkailija-mode? (:application db))
           order-hakukohteet-by-opetuskieli? (get-in db [:form :properties :order-hakukohteet-by-opetuskieli])
           hakukohteet-field (hakukohteet-field db)
           tarjonta-hakukohteet (get-in db [:form :tarjonta :hakukohteet])
@@ -78,7 +79,7 @@
                           :answers-by-key               (get-in db [:application :answers])
                           :field-descriptor             (hakukohteet-field db)
                           :editing?                     (get-in db [:application :editing?])
-                          :virkailija?                  (contains? (:application db) :virkailija-secret)
+                          :virkailija?                  (virkailija-mode? (:application db))
                           :on-validated                 (fn [[valid? _errors]]
                                                           (dispatch [:application/set-hakukohde-valid
                                                                      valid?]))}}))
