@@ -578,6 +578,41 @@ test('radioryhmän ohjeteksti ja näppäimistökäyttö ovat saavutettavia', asy
   ])
 })
 
+test('radioryhmän valinnan voi tyhjentää Tyhjennä valinta -painikkeella', async () => {
+  const radioGroup = page.getByRole('radiogroup', {
+    name: 'Lyhyen listan kysymys',
+  })
+  const radios = radioGroup.getByRole('radio')
+  const firstRadio = radios.nth(0)
+  const secondRadio = radios.nth(1)
+  const clearButton = page.getByRole('button', {
+    name: 'Tyhjennä valinta: Lyhyen listan kysymys',
+  })
+
+  await expect(firstRadio).not.toBeChecked()
+  await expect(secondRadio).not.toBeChecked()
+  await expect(clearButton).toHaveCount(0)
+
+  await radioGroup.getByText('Toinen vaihtoehto', { exact: true }).click()
+  await expect(secondRadio).toBeChecked()
+  await expect(clearButton).toBeVisible()
+  await expect(clearButton).toHaveText('Tyhjennä valinta')
+
+  await clearButton.click()
+  await expect(firstRadio).not.toBeChecked()
+  await expect(secondRadio).not.toBeChecked()
+  await expect(clearButton).toHaveCount(0)
+  await expect(firstRadio).toBeFocused()
+
+  await firstRadio.press('Space')
+  await expect(firstRadio).toBeChecked()
+  await expect(clearButton).toBeVisible()
+  await clearButton.focus()
+  await clearButton.press('Enter')
+  await expect(firstRadio).not.toBeChecked()
+  await expect(clearButton).toHaveCount(0)
+})
+
 test('ohjetekstin linkki avautuu uuteen ikkunaan', async () => {
   const link = page.getByRole('link', { name: 'Opintopolusta' })
 

@@ -780,10 +780,36 @@
                 (< 50 (count label))))
             (:options single-choice-field))))
 
+(defn- focus-first-enabled-radio [radiogroup-id]
+  (r/after-render
+    #(when-let [radio (some-> (.getElementById js/document radiogroup-id)
+                              (.querySelector "input[type=radio]:not([disabled])"))]
+       (.focus radio))))
+
+(defn- single-choice-clear-selection-button [field-descriptor idx radiogroup-id]
+  (let [lang      @(subscribe [:application/form-language])
+        languages @(subscribe [:application/default-languages])
+        label     (util/non-blank-val (:label field-descriptor) languages)]
+    [:button.application__form-single-choice-clear-button
+     {:type       "button"
+      :aria-label (if (string/blank? label)
+                    (tu/get-hakija-translation :clear-selection lang)
+                    (tu/get-hakija-translation :clear-selection-of lang label))
+      :on-click   (fn [_]
+                    (dispatch [:application/set-repeatable-application-field
+                               field-descriptor
+                               idx
+                               nil
+                               nil])
+                    (focus-first-enabled-radio radiogroup-id))}
+     [:i.zmdi.zmdi-close {:aria-hidden true}]
+     (tu/get-hakija-translation :clear-selection lang)]))
+
 (defn single-choice-button [field-descriptor _]
   (let [button-id               (answer-key field-descriptor)
         languages               (subscribe [:application/default-languages])
         verifying?              (subscribe [:application/fetching-selection-limits? button-id])
+        cannot-edit?            (subscribe [:application/cannot-edit? (keyword (:id field-descriptor))])
         use-multi-choice-style? (use-multi-choice-style? field-descriptor @languages)]
     (fn [field-descriptor idx]
       (let [answer    @(subscribe [:application/answer button-id idx nil])
@@ -791,9 +817,15 @@
             followups (get-visible-followups field-descriptor (:value answer) options)
             info-text (util/non-blank-val
                        (-> field-descriptor :params :info-text :label) @languages)
-            info-text-id (str (application-field/form-field-id field-descriptor idx) "-info")]
+            info-text-id (str (application-field/form-field-id field-descriptor idx) "-info")
+            radiogroup-id (str (application-field/form-field-id field-descriptor idx) "-radiogroup")
+            show-clear-button? (and (not (string/blank? (:value answer)))
+                                    (not @cannot-edit?))]
         [:div.application__form-field.application__form-single-choice-button-container
-         [generic-label-component/generic-label field-descriptor idx]
+         [:div.application__form-single-choice-label-row
+          [generic-label-component/generic-label field-descriptor idx]
+          (when show-clear-button?
+            [single-choice-clear-selection-button field-descriptor idx radiogroup-id])]
          (when (belongs-to-hakukohde-or-ryhma? field-descriptor)
            [hakukohde-names-component/question-hakukohde-names field-descriptor])
          (when info-text
@@ -801,7 +833,8 @@
             {:id info-text-id}
             [info-text-component/info-text field-descriptor]])
          [:div.application__form-single-choice-button-outer-container
-          {:aria-labelledby (generic-label-component/id-for-label field-descriptor idx)
+          {:id              radiogroup-id
+           :aria-labelledby (generic-label-component/id-for-label field-descriptor idx)
            :aria-describedby (when info-text info-text-id)
            :aria-invalid    (not (:valid answer))
            :role            "radiogroup"
