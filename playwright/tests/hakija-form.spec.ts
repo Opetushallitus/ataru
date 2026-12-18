@@ -523,6 +523,32 @@ test('lomake latautuu täydellisenä', async () => {
   ).toHaveText('0 / 2000')
 })
 
+test('henkilötietokenttien tarkoitus on ohjelmallisesti määritelty', async () => {
+  const odotetut: Record<string, string> = {
+    'first-name-input': 'given-name',
+    'last-name-input': 'family-name',
+    'email-input': 'email',
+    'phone-input': 'tel',
+    'address-input': 'address-line1',
+    'postal-code-input': 'postal-code',
+  }
+  for (const [testId, arvo] of Object.entries(odotetut)) {
+    await expect(page.getByTestId(testId)).toHaveAttribute('autocomplete', arvo)
+  }
+  await expect(page.getByTestId('ssn-input')).toHaveAttribute(
+    'autocomplete',
+    'new-password'
+  )
+  await expect(page.getByTestId('verify-email-input')).toHaveAttribute(
+    'autocomplete',
+    'new-password'
+  )
+  await expect(getFormFields().nth(14).locator('input')).toHaveAttribute(
+    'autocomplete',
+    'new-password'
+  )
+})
+
 test('radioryhmän ohjeteksti ja näppäimistökäyttö ovat saavutettavia', async () => {
   const radioGroup = page.getByRole('radiogroup', {
     name: 'Lyhyen listan kysymys',
