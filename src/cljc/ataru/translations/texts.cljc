@@ -3071,6 +3071,9 @@
    :subject               {:fi "Opetushallitus: Hakemuksesi on käsitelty"
                            :sv "Utbildningsstyrelsen: Din ansökan har behandlats"
                            :en "The Finnish National Agency for Education: Your application has been processed"}
+   :subject-ykiar         {:fi "Opetushallitus: YKI-arvioijahakemuksesi päätösmaksu on maksettavissa"
+                           :sv "Utbildningsstyrelsen:  Beslutsavgiften för din YKI-bedömaransökan kan nu betalas"
+                           :en "The Finnish National Agency for Education: The decision fee for your application can now be paid"}
    :reminder-subject-prefix {:fi "Muistutus"
                              :en "Reminder"
                              :sv "Påminnelse"}
