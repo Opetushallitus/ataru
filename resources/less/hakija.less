@@ -1369,7 +1369,10 @@ th.application__readonly-adjacent--header {
   min-height: 24px;
   margin: 0 0 6px 0;
   padding: 0 2px;
-  border: none;
+  border: 0;
+  // Alleviivaus piirretään reunaviivana, jotta se kulkee yhtenä viivana
+  // sekä ruksin että tekstin alla (text-decoration piirtäisi ne eri tasoille).
+  border-bottom: 1px solid transparent;
   background: none;
   color: @primary-green-700;
   font-size: 14px;
@@ -1381,7 +1384,7 @@ th.application__readonly-adjacent--header {
   }
 
   &:hover {
-    text-decoration: underline;
+    border-bottom-color: currentColor;
   }
 
   &:focus-visible {
