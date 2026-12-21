@@ -270,6 +270,14 @@
                             (assoc answer :value value)
                             answer)))))
 
+(defn- loggable-application
+  "Hakemus lokiriville ilman vastauksia ja salaisuuksia, joilla pääsee lukemaan ja muokkaamaan hakemusta."
+  [application]
+  (dissoc application :answers :secret :virkailija-secret))
+
+(defn- inactivated-application? [application-key]
+  (= "inactivated" (:state (application-store/get-application-review application-key))))
+
 (defn- validate-and-store [liiteri-cas-client
                            form-by-id-cache
                            koodisto-cache
@@ -460,6 +468,17 @@
        :failures ["No active oppija-session found"]
        :key nil
        :code :oppija-session-not-found}
+
+      ; Hakija ei voi muokata inaktivoitua (peruttua) hakemusta, vaikka avaus estetään jo hakiessa:
+      ; tallennuspyynnön voi lähettää suoraan. Virkailija voi edelleen muokata hakemusta.
+      (and is-modify?
+           (nil? virkailija-secret)
+           (some? (:key latest-application))
+           (inactivated-application? (:key latest-application)))
+      {:passed? false
+       :failures ["Application has been inactivated"]
+       :key  (:key latest-application)
+       :code :inactivated}
 
       ; Sessiolla muokattaessa tallennus hylätään, jos hakemusta on muokattu sen avaamisen jälkeen (esim. toisessa
       ; välilehdessä). Muuten vanhempi näkymä korvaisi uudemmat muutokset ja poistaisi niiden liitteet.
@@ -706,7 +725,7 @@
    oppija-session
    koski-service
    attachment-deadline-service]
-  (log/info "Application submitted:" (dissoc application :answers))
+  (log/info "Application submitted:" (loggable-application application))
   (let [answers-empty-removed (remove-empty-answers (:answers application))
         application-empty-answers-removed (assoc application :answers answers-empty-removed)
         {:keys [passed? id]
@@ -776,7 +795,7 @@
    _
    attachment-deadline-service
    oppija-session]
-  (log/info "Application edited:" (dissoc input-application :answers))
+  (log/info "Application edited:" (loggable-application input-application))
   (let [answers-empty-removed (remove-empty-answers (:answers input-application))
         application-empty-answers-removed (assoc input-application :answers answers-empty-removed)
         {:keys [passed? id application key]
@@ -1104,8 +1123,10 @@
 (defn application-belongs-to-oppija?
   "Kertoo, kuuluuko hakemus vahvasti tai eIDAS-tunnistautuneelle oppijalle. Ensisijaisesti hakemuksen
    henkilö-oidin on oltava session henkilö tai jokin tämän duplikaateista. Jos hakemukselle ei ole vielä
-   luotu henkilöä, verrataan vahvasti tunnistautuneen hetua hakemuksen hetuun ja eIDAS-tunnistautuneen
-   tunnistetta siihen, jolla hakemus on jätetty."
+   luotu henkilöä tai sessiossa ei ole henkilöä (CAS-oppija antaa henkilö-oidin vain, jos henkilö oli
+   oppijanumerorekisterissä kirjautuessa, ja hakemuksen henkilö voi syntyä vasta lähetyksen jälkeen),
+   verrataan vahvasti tunnistautuneen hetua hakemuksen hetuun ja eIDAS-tunnistautuneen tunnistetta
+   siihen, jolla hakemus on jätetty."
   [person-service oppija-session application-key]
   (let [auth-type (oppija-session-auth-type oppija-session)
         {session-person-oid :person-oid session-eidas-id :eidas-id :as data} (:data oppija-session)
@@ -1116,11 +1137,10 @@
                       (application-store/get-application-owner-info application-key))]
     (boolean
       (when owner
-        (cond (some? (:person-oid owner))
-              (and (some? session-person-oid)
-                   ; Duplikaatit haetaan oppijanumerorekisteristä vain, jos henkilö ei ole suoraan sama.
-                   (or (= session-person-oid (:person-oid owner))
-                       (contains? (oppija-person-oids person-service session-person-oid) (:person-oid owner))))
+        (cond (and (some? (:person-oid owner)) (some? session-person-oid))
+              ; Duplikaatit haetaan oppijanumerorekisteristä vain, jos henkilö ei ole suoraan sama.
+              (or (= session-person-oid (:person-oid owner))
+                  (contains? (oppija-person-oids person-service session-person-oid) (:person-oid owner)))
 
               (= constants/auth-type-strong auth-type)
               (and (not (string/blank? session-ssn))

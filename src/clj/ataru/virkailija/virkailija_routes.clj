@@ -65,6 +65,7 @@
             [ataru.log.timbre-access-logging :as timbre-access-logging]
             [clojure.core.match :refer [match]]
             [clojure.java.io :as io]
+            [clojure.string :as string]
             [clout.core :as clout]
             [com.stuartsierra.component :as component]
             [compojure.api.exception :as ex]
@@ -330,8 +331,9 @@
         (handoff-failed 403 "pyyntö tuli toiselta sivustolta")
 
         (not (and (contains? handoff/purposes purpose)
+                  (not (string/blank? target))
                   (re-matches #"[0-9a-f]{64}" binding-hash)))
-        (handoff-failed 400 "virheellinen käyttötarkoitus tai tiiviste")
+        (handoff-failed 400 "virheellinen käyttötarkoitus, kohde tai tiiviste")
 
         (not (handoff/authorized? organization-service tarjonta-service suoritus-service session purpose target))
         (handoff-failed 403 "ei oikeutta kohteeseen")

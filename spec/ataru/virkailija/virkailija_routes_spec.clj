@@ -1550,6 +1550,10 @@
           (it "rejects a malformed binding hash"
               (should= 400 (:status (raw-get "/lomake-editori/virkailija-handoff?purpose=modify&target=key&binding-hash=abc"))))
 
+          (it "rejects an empty target"
+              (should= 400 (:status (raw-get (str "/lomake-editori/virkailija-handoff?purpose=create-form&target=&binding-hash="
+                                                  (apply str (repeat 64 "a")))))))
+
           (it "does not create a rewrite token for a non-superuser"
               (let [application-key (first (init-application-keys 1))]
                 (should= 403 (:status (raw-get (str "/lomake-editori/virkailija-handoff?purpose=rewrite&target=" application-key

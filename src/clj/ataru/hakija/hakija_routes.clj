@@ -956,7 +956,7 @@
       :body [has-applied-params ataru-schema/HasAppliedParams]
       (let [{:keys [haku-oid ssn email eidas-id]} has-applied-params
             oppija-session-from-db (read-oppija-session request)]
-        (log/info "Checking has-applied for haku" haku-oid "by" (cond (some? ssn) "ssn" (some? eidas-id) "eidas-id" :else "email") "logged-in" (boolean (:logged-in oppija-session-from-db)))
+        (log/info "Checking has-applied for haku" haku-oid "by" (cond (some? ssn) "ssn" (some? eidas-id) "eidas-id" (some? email) "email" :else "none") "logged-in" (boolean (:logged-in oppija-session-from-db)))
         (cond (some? ssn)
               (response/ok (application-store/has-ssn-applied haku-oid ssn))
               (some? eidas-id)
