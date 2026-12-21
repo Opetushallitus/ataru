@@ -42,7 +42,7 @@
          {:success true
           :error-message nil}
          (catch Exception e
-           (log/error (str execution-id "Ei onnistuttu tallentamaan hakemuksia:" (.getMessage e)) e)
+           (log/error e (str execution-id "Ei onnistuttu tallentamaan hakemuksia:" (.getMessage e)))
            {:success false
             :error-message (.getMessage e)}))))
 
@@ -54,7 +54,7 @@
          {:success true
           :error-message nil}
          (catch Exception e
-           (log/error (str execution-id "Ei onnistuttu tallentamaan lomakkeita:" (.getMessage e)) e)
+           (log/error e (str execution-id "Ei onnistuttu tallentamaan lomakkeita:" (.getMessage e)))
            {:success false
             :error-message (.getMessage e)}))))
 
@@ -155,7 +155,7 @@
           (let [failed-data (-> new-siirtotiedosto-data
                                 (assoc :success false)
                                 (assoc :error-message (.getMessage e)))]
-            (log/error (str execution-id "Siirtotiedosto operation failed: ") e)
+            (log/error e (str execution-id "Siirtotiedosto operation failed: " (.getMessage e)))
             (siirtotiedosto-store/update-siirtotiedosto-operation failed-data)
             failed-data))))))
 
