@@ -575,6 +575,18 @@
    :internal-server-error                       {:fi "Hups, jotain meni pieleen. Jos ongelma toistuu, ole yhteydessä siihen oppilaitokseen, johon yrität hakea."
                                                  :sv "Oj, något gick fel. Om problemet kvarstår, vänligen kontakta den läroanstalten du försöker ansöka till."
                                                  :en "Oops, something went wrong. If the problem persists, contact the educational institution you are trying to apply to."}
+   :oppija-edit-session-not-found               {:fi "Muutoksia ei tallennettu, koska istuntosi ei ole enää voimassa. Avaa hakemus uudelleen Oma Opintopolusta ja tee muutokset uudelleen."
+                                                 :sv "Ändringarna sparades inte eftersom din session inte längre är giltig. Öppna ansökan på nytt via Min Studieinfo och gör ändringarna på nytt."
+                                                 :en "Your changes were not saved because your session is no longer valid. Open the application again in My Studyinfo and make the changes again."}
+   :application-modified-after-opening          {:fi "Muutoksia ei tallennettu, koska hakemusta on muokattu sen avaamisen jälkeen, esimerkiksi toisessa selainikkunassa. Avaa hakemus uudelleen ja tee muutokset uudelleen."
+                                                 :sv "Ändringarna sparades inte eftersom ansökan har ändrats efter att den öppnades, till exempel i ett annat webbläsarfönster. Öppna ansökan på nytt och gör ändringarna på nytt."
+                                                 :en "Your changes were not saved because the application has been edited after you opened it, for example in another browser window. Open the application again and make the changes again."}
+   :virkailija-session-not-found                {:fi "Virkailijan istunto on päättynyt. Avaa hakemus uudelleen virkailijan näkymästä."
+                                                 :sv "Tjänstemannens session har gått ut. Öppna ansökan på nytt i tjänstemannavyn."
+                                                 :en "The official's session has ended. Open the application again from the officials' view."}
+   :virkailija-session-not-authorized           {:fi "Sinulla ei ole oikeutta muokata tätä hakemusta."
+                                                 :sv "Du har inte rätt att ändra denna ansökan."
+                                                 :en "You do not have the right to modify this application."}
    :oppija-session-not-found                    {:fi "Hakemuksesi tallentaminen ei onnistunut, koska istuntosi ei ole enää voimassa. Voit lähettää uuden hakemuksen kirjautumalla uudelleen tai ilman kirjautumista."
                                                  :sv "Din ansökan kunde inte sparas eftersom din session har utgått. Du kan skicka en ny ansökan genom att logga in på nytt eller utan inloggning."
                                                  :en "Your session has expired and your application has not been saved. You can send a new application by logging in again. You can also send a new application without identification."}
@@ -728,6 +740,12 @@
    :ht-logout-confirmation-text                 {:fi "Et ole vielä lähettänyt hakemustasi, etkä voi tallentaa sitä keskeneräisenä. Jos kirjaudut ulos, täyttämiäsi tietoja ei tallenneta. Et voi tallentaa hakemustasi keskeneräisenä."
                                                  :sv "Du har inte ännu skickat din ansökan och du kan inte heller spara den som halvfärdig. Om du loggar ut, sparas inte de uppgifter som du fyllt i."
                                                  :en "You have not sent your application yet. You cannot save the application as a draft. If you log out, the information you filled in will not be saved."}
+   :ht-logout-confirmation-edit-text            {:fi "Jos kirjaudut ulos, tallentamattomat muutoksesi menetetään."
+                                                 :sv "Om du loggar ut förloras de ändringar som du inte har sparat."
+                                                 :en "If you log out, the changes you have not saved will be lost."}
+   :ht-logout-cancel                            {:fi "Peruuta"
+                                                 :sv "Avbryt"
+                                                 :en "Cancel"}
    :ht-kirjaudu-ulos                            {:fi "Kirjaudu ulos"
                                                  :sv "Logga ut"
                                                  :en "Log out"}
@@ -761,6 +779,24 @@
    :ht-session-expiring-text-variable           {:fi "Sinut kirjataan %d min päästä ulos palvelusta ja hakemustasi ei tallenneta, jos et lähetä hakemustasi sitä ennen."
                                                  :sv "Du loggas ut ur tjänsten om %d minuter. Din ansökan sparas inte om du inte har skickat in din ansökan före utloggningen."
                                                  :en "You will be logged out of the service in %d minutes. If you do not send your application before that, the application will not be saved."}
+   :ht-session-expiring-edit-text-variable      {:fi "Sinut kirjataan %d min päästä ulos palvelusta, eikä muutoksiasi tallenneta, jos et lähetä niitä sitä ennen."
+                                                 :sv "Du loggas ut ur tjänsten om %d minuter. Dina ändringar sparas inte om du inte har skickat dem före utloggningen."
+                                                 :en "You will be logged out of the service in %d minutes. If you do not send your changes before that, they will not be saved."}
+   :ht-session-expired-edit-text                {:fi "Istunto vanhentui ja sinut on kirjattu ulos palvelusta. Muutoksiasi ei ole tallennettu."
+                                                 :sv "Sessionen löpte ut och du har loggats ut ur tjänsten. Dina ändringar sparades inte."
+                                                 :en "The session has expired and you have been logged out of the service. Your changes have not been saved."}
+   :ht-edit-time-header                         {:fi "Hakemuksen muokkaaminen"
+                                                 :sv "Ändring av ansökan"
+                                                 :en "Modifying the application"}
+   :ht-edit-time-session-text                   {:fi "Kirjautuminen on voimassa neljä tuntia kirjautumisesta. Voit muokata hakemustasi %s asti. Muista lähettää muutokset ennen sitä, muuten niitä ei tallenneta."
+                                                 :sv "Inloggningen gäller i fyra timmar från inloggningen. Du kan ändra din ansökan till %s. Kom ihåg att skicka ändringarna före det, annars sparas de inte."
+                                                 :en "A login is valid for four hours from logging in. You can modify your application until %s. Remember to send your changes before that, otherwise they will not be saved."}
+   :ht-edit-time-deadline-text                  {:fi "Voit muokata hakemustasi %s asti, jolloin muokkausaika päättyy. Muista lähettää muutokset ennen sitä, muuten niitä ei tallenneta."
+                                                 :sv "Du kan ändra din ansökan till %s, då tiden för ändringar går ut. Kom ihåg att skicka ändringarna före det, annars sparas de inte."
+                                                 :en "You can modify your application until %s, when the modification period ends. Remember to send your changes before that, otherwise they will not be saved."}
+   :ht-edit-time-button                         {:fi "Selvä"
+                                                 :sv "Okej"
+                                                 :en "OK"}
    :ht-session-expired-header                   {:fi "Istunto on vanhentunut"
                                                  :sv "Sessionen har löpt ut"
                                                  :en "The session has expired"}

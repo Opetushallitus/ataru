@@ -60,7 +60,9 @@
                           attachment-idx])
         link @(subscribe [:application/attachment-download-link (:value file)])]
     [:div
+     ; Virkailijan istunnolla hakemuspalvelussa ei ole latausreittiä, joten linkkiä ei ole.
      (if (and (:final file)
+              (some? link)
               (fc/feature-enabled? :attachment-download-allowed))
        [:a.application__form-attachment-filename
         {:href link}

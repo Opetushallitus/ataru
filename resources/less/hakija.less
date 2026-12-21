@@ -2877,8 +2877,12 @@ i.arkistoitu {
   padding: 15px 10px 0 0;
 
   .application__logged-in-name-container {
-    float: bottom;
     margin-bottom: 10px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
     display: flex;
     text-align: center;
     align-items: center;
@@ -2886,6 +2890,10 @@ i.arkistoitu {
 
     &:hover {
       cursor: pointer;
+    }
+
+    &:focus-visible {
+      .accessible-focus-ring();
     }
 
     @media only screen and (min-width: @desktop-content-width) {
@@ -2924,42 +2932,49 @@ i.arkistoitu {
 }
 
 .application__logout-dropdown-wrapper {
+  position: relative;
   align-items: center;
 
   .application__logout-dropdown-content-closed {
     display: none;
   }
 
+  // Valikko on nimen alla oikeaan reunaan tasattuna. Absoluuttinen sijainti
+  // suhteessa säiliöön pitää sen nimen kohdalla myös sticky-bannerissa.
   .application__logout-dropdown-content-open {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 100;
     box-shadow: 0 2px 1px @grey;
     border: 1px solid black;
     color: @sg-color-green;
-    z-index: 100;
-    position: fixed;
     padding: 12px;
     text-decoration: none;
     background-color: white;
+    white-space: nowrap;
 
     .application__banner-logout-link {
       display: flex;
+      align-items: center;
       justify-content: center;
+      gap: 4px;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
 
-      &:hover {
-        cursor: pointer;
+      &:focus-visible {
+        .accessible-focus-ring();
       }
     }
   }
 
   @media only screen and (max-width: @desktop-content-width) {
     .application__logout-dropdown-content-open {
-      box-shadow: 0 2px 1px @grey;
-      border: 1px solid black;
       display: flex;
-      color: @sg-color-green;
-      z-index: 100;
-      position: fixed;
-      right: 0;
-      text-decoration: none;
       justify-content: flex-start;
     }
   }
@@ -3139,98 +3154,100 @@ i.arkistoitu {
 
 }
 
-.application__ht-notification-overlay {
-  background-color: @dark-overlay;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  position: fixed;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 300px;
+// Opetushallituksen design systemin modaali.
+.application__ht-notification-dialog {
+  width: ~"min(800px, calc(100vw - 2rem))";
+  max-width: none;
+  margin: auto;
+  padding: 24px;
+  border: 0;
+  border-radius: 2px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  background-color: @white;
+  color: @neutral-grey-900;
+  text-align: left;
 
-  .application__ht-notification-container {
-    margin-top: 2 * @total-banner-height;
-    background-color: white;
-    width: 60%;
-    max-width: 1000px;
-    border: 3px solid @primary-green-700;
-    padding: 1.5rem 2rem;
-    box-shadow: 0 6px 6px rgba(0,0,0,0.60);
+  &::backdrop {
+    background-color: rgba(43, 43, 43, 0.8);
+  }
+
+  .application__ht-notification-title {
+    margin: 0;
+    padding-right: 24px;
+    font-size: 34px;
+    font-weight: bold;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+
+    &:focus {
+      outline: none;
+    }
+  }
+
+  .application__ht-notification-close {
+    position: absolute;
+    top: 4px;
+    right: 12px;
     display: flex;
-    flex-direction: column;
-    justify-content: left;
-    align-items: flex-start;
-    text-align: left;
+    padding: 0;
+    border: none;
+    background: none;
+    color: @neutral-grey-900;
+    cursor: pointer;
 
+    &:focus-visible {
+      .accessible-focus-ring();
+    }
+  }
 
-    .application__ht-notification-top-container {
-      display: flex;
-      flex-direction: row;
-      width: 100%;
-      justify-content: space-between;
+  .application__ht-notification-main-text {
+    margin: 22px 0 0;
+    font-size: 16px;
+  }
 
-      .application__ht-notification-title {
-        font-size: 36px;
-      }
+  .application__ht-notification-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 16px;
+    margin-top: 40px;
+  }
 
-      .application__ht-notification-close {
-        align-self: normal;
-        align-items: flex-start;
+  .application__ht-notification-button {
+    height: 40px;
+    padding: 0 16px;
+    border: 1px solid @primary-green-700;
+    border-radius: 2px;
+    background-color: @primary-green-700;
+    color: @white;
+    font-family: inherit;
+    font-size: 16px;
+    font-weight: normal;
+    cursor: pointer;
 
-        i {
-          display: flex;
-
-          &:hover {
-            cursor: pointer;
-          }
-        }
-      }
+    &:hover {
+      border-color: @primary-green-900;
+      background-color: @primary-green-900;
     }
 
-    p,
-    .application__ht-notification-button {
-      font-size: 18px;
+    &:focus-visible {
+      .accessible-focus-ring();
     }
 
+    &--secondary {
+      background-color: @white;
+      color: @primary-green-700;
 
-    .application__ht-notification-button {
-      .primary-button;
-      background: @primary-green-700;
-      height: 40px;
-      color: white;
-      text-align: center;
-      width: 100%;
-      max-width: 300px;
-      margin-top: 20px;
+      &:hover {
+        background-color: @primary-green-50;
+        color: @primary-green-900;
+      }
     }
   }
 
   @media only screen and (max-width: @desktop-content-width) {
-    .application__ht-notification-container {
-      margin-top: @total-banner-height-mobile + 20px;
-      width: 92%;
-      padding: 1.5rem 2rem;
-      border: 2px solid @button-blue;
-      box-shadow: 0 4px 4px rgba(0, 0, 0, 0.60);
-      font-size: 16px;
-
-      .application__ht-notification-top-container {
-        .application__ht-notification-title {
-          font-size: 26px;
-        }
-      }
-
-      p,
-      .application__ht-notification-button {
-        font-size: 16px;
-      }
-
-      .application__ht-notification-button {
-        margin-top: 0.5rem;
-      }
+    .application__ht-notification-title {
+      font-size: 26px;
     }
   }
 }

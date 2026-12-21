@@ -179,7 +179,7 @@ SELECT a.id,
                                             'payment-obligation-basis', payment_obligation_basis))
         FROM kk_application_payment_permit_checks
         WHERE application_key = a.key) AS "kk-payment-permit-checks-for-filtering",
-       (a.tunnistautuminen->'session'->'data'->'auth-type') as tunnistautuminen
+       ((SELECT fa.tunnistautuminen FROM applications AS fa WHERE fa.key = a.key ORDER BY fa.id ASC LIMIT 1)->'session'->'data'->'auth-type') as tunnistautuminen
 FROM applications AS a
 LEFT JOIN applications AS la
   ON la.key = a.key AND
