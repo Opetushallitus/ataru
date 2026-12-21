@@ -975,8 +975,14 @@ textarea.application__form-text-area__size-large {
   }
 }
 
+.application__form-attachment-status {
+  display: flex;
+  align-items: center;
+}
+
 .application__form-attachment-check-mark-container {
   flex: inherit;
+  margin-right: 8px;
 }
 
 .application__form-attachment-check-mark {
@@ -1006,8 +1012,15 @@ textarea.application__form-text-area__size-large {
   &:last-child {
     margin-right: 0px;
   }
+  // Fokus siirretään vahvistuspainikkeisiin ohjelmallisesti, joten rengas näytetään
+  // vain näppäimistökäytössä (:focus-visible) eikä hiirellä klikattaessa.
+  &:focus:not(:focus-visible) {
+    outline: none;
+    box-shadow: none;
+  }
   &__confirm {
-    background-color: @sg-color-red;
+    // Tummennettu, jotta valkoisen tekstin kontrasti on vähintään 4,5:1 (4,85:1).
+    background-color: darken(@sg-color-red, 10%);
     color: white;
     &:hover {
       background-color: darken(@sg-color-red, 20%);
@@ -1022,6 +1035,95 @@ textarea.application__form-text-area__size-large {
   font-size: 14px;
   display: flex;
   word-break: break-all;
+}
+
+.application__form-attachment-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.application__attachment-action {
+  position: relative;
+  display: inline-flex;
+
+  // Sisäkkäin, jotta hakijan yleinen linkkityyli (body.ataru-app__hakija a) ei
+  // värjää linkkinä toteutettuja kuvakkeita.
+  .application__attachment-action-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: none;
+    color: #2a2a2a;
+    cursor: pointer;
+    &:hover {
+      background-color: @primary-green-100;
+      color: #2a2a2a;
+    }
+    &:focus-visible {
+      .accessible-focus-ring();
+    }
+  }
+}
+
+.application__attachment-action-icon {
+  fill: currentColor;
+}
+
+// Työkaluvihje painikkeen yläpuolella. Alareunan täyte jatkaa hiiren aluetta
+// painikkeesta vihjeeseen, jotta vihjeen päälle voi siirtyä sen katoamatta.
+.application__attachment-action-tooltip {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  z-index: 10;
+  padding-bottom: 8px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  visibility: hidden;
+}
+
+.application__attachment-action-tooltip-text {
+  position: relative;
+  display: block;
+  padding: 6px 12px;
+  border-radius: 4px;
+  background-color: @white;
+  color: @neutral-grey-900;
+  font-size: 16px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  &::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    margin-left: -6px;
+    border: 6px solid transparent;
+    border-top-color: @white;
+  }
+}
+
+@media (hover: hover) {
+  .application__attachment-action:hover .application__attachment-action-tooltip {
+    visibility: visible;
+  }
+}
+
+.application__attachment-action-tooltip-new-tab {
+  margin-left: 4px;
+}
+
+.application__attachment-action-button:focus-visible + .application__attachment-action-tooltip {
+  visibility: visible;
+}
+
+.application__attachment-action.application__attachment-action--tooltip-hidden .application__attachment-action-tooltip {
+  visibility: hidden;
 }
 
 .application__form-attachment-error {
