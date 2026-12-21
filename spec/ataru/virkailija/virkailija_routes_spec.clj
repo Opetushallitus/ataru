@@ -17,6 +17,7 @@
             [ataru.information-request.information-request-service :as information-request-service]
             [ataru.applications.application-store :as application-store]
             [ataru.component-data.kk-application-payment-module :as payment-module]
+            [ataru.component-data.person-info-module :as person-info-module]
             [ataru.kayttooikeus-service.kayttooikeus-service :as kayttooikeus-service]
             [ataru.kk-application-payment.kk-application-payment :as payment]
             [ataru.kk-application-payment.kk-application-payment-status-updater-job :as kk-application-payment-status-updater-job]
@@ -456,6 +457,25 @@
 
 (describe "Storing a fragment"
           (tags :unit :route-store-fragment)
+
+  (it "Should accept changing the person info module after a payment module has been copied to the form"
+      (let [as-editor-data    #(json/parse-string (json/generate-string %) true)
+            form              (:body (post-form (fixtures/create-form (person-info-module/person-info-module :onr))))
+            with-payment      (-> form
+                                  (update :content conj (as-editor-data (payment-module/kk-application-payment-module)))
+                                  (person-info-module/ensure-payment-module-person-info))
+            copy-response     (update-form (:id form) (form-diff/as-operations form with-payment))
+            with-muu          (-> with-payment
+                                  (update :content
+                                          (partial mapv #(if (= "person-info" (:module %))
+                                                           (as-editor-data (person-info-module/person-info-module :muu))
+                                                           %)))
+                                  (person-info-module/ensure-payment-module-person-info))
+            change-response   (update-form (:id form) (form-diff/as-operations with-payment with-muu))]
+        (should= 200 (:status copy-response))
+        (should= 200 (:status change-response))
+        (should= ["muu" payment-module/kk-application-payment-wrapper-key]
+                 (map :id (get-content-from-response (get-form (:id form)))))))
 
   (it "Should handle delete"
       (let [resp        (post-form (fixtures/create-form (fixtures/create-element "A")

@@ -1,7 +1,7 @@
 (ns ataru.kk-application-payment.utils-spec
   (:require [ataru.component-data.kk-application-payment-module :as payment-module :refer [kk-application-payment-wrapper-key]]
-            [ataru.component-data.person-info-module :refer [person-info-module
-                                                             payment-module-nationality-visibility-conditions]]
+            [ataru.component-data.person-info-module :as pm :refer [person-info-module
+                                                                    payment-module-nationality-visibility-conditions]]
             [ataru.util :as util]
             [ataru.kk-application-payment.utils :as utils]
             [ataru.component-data.component :as c]
@@ -54,7 +54,7 @@
           (it "adds payment module rules to nationality of copied payment module form without changing module id"
               (let [form          {:content [(person-info-module :onr)
                                              (payment-module/kk-application-payment-module)]}
-                    updated-form  (utils/ensure-payment-module-person-info form)
+                    updated-form  (pm/ensure-payment-module-person-info form)
                     person-info   (first (:content updated-form))]
                 (should= "onr" (:id person-info))
                 (should= payment-module-nationality-visibility-conditions
@@ -64,23 +64,23 @@
           (it "makes nationality of copied payment module form equal to payment module person info"
               (let [form         {:content [(person-info-module :onr)
                                             (payment-module/kk-application-payment-module)]}
-                    updated-form (utils/ensure-payment-module-person-info form)]
+                    updated-form (pm/ensure-payment-module-person-info form)]
                 (should= (dissoc (nationality-field {:content [(person-info-module :onr-kk-application-payment)]}) :children-of)
                          (dissoc (nationality-field updated-form) :children-of))))
 
           (it "does not change payment module section"
               (let [payment-section (assoc-in (payment-module/kk-application-payment-module) [:label :fi] "Muokattu otsikko")
                     form            {:content [(person-info-module :onr) payment-section]}
-                    updated-form    (utils/ensure-payment-module-person-info form)]
+                    updated-form    (pm/ensure-payment-module-person-info form)]
                 (should= payment-section (second (:content updated-form)))))
 
           (it "does not change form without payment module"
               (let [form {:content [(person-info-module :onr)]}]
-                (should= form (utils/ensure-payment-module-person-info form))))
+                (should= form (pm/ensure-payment-module-person-info form))))
 
           (it "does not change form with payment module person info"
               (let [form (utils/inject-payment-module-to-form {:content [(person-info-module :onr)]})]
-                (should= (:content form) (:content (utils/ensure-payment-module-person-info form)))))
+                (should= (:content form) (:content (pm/ensure-payment-module-person-info form)))))
 
           (it "keeps other visibility conditions of nationality and does not duplicate rules"
               (let [other-condition {:section-name "other-section"
@@ -91,14 +91,14 @@
                                                     (payment-module/kk-application-payment-module)]}
                                          (update-nationality-field
                                            #(update % :section-visibility-conditions conj other-condition)))
-                    updated-form    (utils/ensure-payment-module-person-info form)]
+                    updated-form    (pm/ensure-payment-module-person-info form)]
                 (should= (conj payment-module-nationality-visibility-conditions other-condition)
                          (:section-visibility-conditions (nationality-field updated-form)))))
 
           (it "adds payment module rules to nationality of other person info module versions"
               (let [form         {:content [(person-info-module :muu)
                                             (payment-module/kk-application-payment-module)]}
-                    updated-form (utils/ensure-payment-module-person-info form)]
+                    updated-form (pm/ensure-payment-module-person-info form)]
                 (should= "muu" (:id (first (:content updated-form))))
                 (should= payment-module-nationality-visibility-conditions
                          (:section-visibility-conditions (nationality-field updated-form))))))

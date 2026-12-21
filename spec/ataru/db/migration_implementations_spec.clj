@@ -7,7 +7,7 @@
             [ataru.log.audit-log :as audit-log]
             [ataru.util :as util]
             [clojure.java.jdbc :as jdbc]
-            [speclj.core :refer [it describe tags should= should-not-be-nil should-be-nil after around]]))
+            [speclj.core :refer [it describe tags should= should-not= should-not-be-nil should-be-nil after around]]))
 
 (def form-key "payment-module-migration-test-form")
 (def locked-by-oid "1.2.246.562.24.00000000001")
@@ -47,7 +47,7 @@
             nationality (nationality-field migrated)]
         (should-not-be-nil (:locked migrated))
         (should= locked-by-oid (:locked-by migrated))
-        (should= false (= (:id original) (:id migrated)))
+        (should-not= (:id original) (:id migrated))
         (should= payment-module-nationality-visibility-conditions
                  (:section-visibility-conditions nationality))
         (should-be-nil (get-in nationality [:koodisto-source :default-option])))))

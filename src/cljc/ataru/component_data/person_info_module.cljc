@@ -4,7 +4,8 @@
             [ataru.translations.texts :refer [person-info-module-texts general-texts]]
             [clojure.walk]
             [com.rpl.specter :refer [select walker]]
-            [ataru.component-data.kk-application-payment-module :refer [kk-application-payment-wrapper-key]]
+            [ataru.component-data.kk-application-payment-module :refer [kk-application-payment-wrapper-key
+                                                                        has-payment-module?]]
             [ataru.koodisto.koodisto-codes :refer [finland-country-code aland-country-code]]
             [ataru.constants :refer [system-metadata]]))
 
@@ -385,3 +386,42 @@
        (first)
        :id
        (= "muu")))
+
+(defn- nationality-field? [x]
+  (and (map? x)
+       (some? (:id x))
+       (= "nationality" (name (:id x)))
+       (contains? x :koodisto-source)))
+
+(defn- add-payment-module-rules-to-nationality [field]
+  (-> field
+      (update :section-visibility-conditions
+              (fn [conditions]
+                (vec (distinct (concat conditions payment-module-nationality-visibility-conditions)))))
+      (update :koodisto-source dissoc :default-option)))
+
+(defn- payment-module-person-info-section [section]
+  (clojure.walk/prewalk #(if (nationality-field? %)
+                           (add-payment-module-rules-to-nationality %)
+                           %)
+                        section))
+
+(defn ensure-payment-module-person-info
+  "Varmistaa, että hakemusmaksumoduulin sisältävän lomakkeen henkilötieto-osio piilottaa moduulin
+   Suomen ja Ahvenanmaan kansalaisilta eikä tarjoa Suomea kansalaisuuden oletuksena.
+
+   Kansalaisuuskenttä muutetaan samanlaiseksi kuin maksumoduulin henkilötietomoduulissa. Henkilötietomoduulin
+   tunniste säilyy, koska editori viittaa osioihin tunnisteella eikä lataa lomaketta uudelleen tallennuksen
+   jälkeen. Sama muutos tehdään sekä palvelimella tallennuksessa että editorissa ennen tallennusta, jotta
+   editorin tieto tallennetusta lomakkeesta vastaa palvelimen versiota. Maksumoduuliin ei kosketa, joten
+   lomakkeelle muokatut ohjetekstit säilyvät. Lomake ilman maksumoduulia palautetaan sellaisenaan."
+  [form]
+  (if (has-payment-module? form)
+    (update form :content
+            (fn [sections]
+              (mapv (fn [section]
+                      (if (= :person-info (keyword (:module section)))
+                        (payment-module-person-info-section section)
+                        section))
+                    sections)))
+    form))

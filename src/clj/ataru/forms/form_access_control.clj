@@ -11,6 +11,7 @@
     [ataru.tarjonta.haku :as haku]
     [ataru.forms.form-payment-info :as payment-info]
     [ataru.kk-application-payment.utils :as payment-utils]
+    [ataru.component-data.person-info-module :as person-info-module]
     [taoensso.timbre :as log]))
 
 (def synthetic-application-permalock-user "synteettinen_hakemus")
@@ -118,7 +119,7 @@
         first-org-oid     (first organization-oids)
         form-with-org     (-> form
                               (assoc :organization-oid (or (:organization-oid form) first-org-oid))
-                              (payment-utils/ensure-payment-module-person-info))]
+                              (person-info-module/ensure-payment-module-person-info))]
     (check-form-field-id-duplicates form)
     (check-edit-authorization
      form-with-org
