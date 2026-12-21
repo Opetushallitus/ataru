@@ -50,7 +50,8 @@
    "HOPT"
    "TSHA"
    "OTR"
-   "AKR"])
+   "AKR"
+   "YKIAR"])
 
 (s/defschema AstuOrderIdPrefix
   (apply s/enum astu-order-id-prefixes))

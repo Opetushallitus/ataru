@@ -14,4 +14,6 @@
                  :oid  "system"
                  :date "1970-01-01T00:00:00Z"}})
 
+(def default-lomaketyyppi "opiskelijavalinta")
+
 (def information-request-subject-max-length 120)
