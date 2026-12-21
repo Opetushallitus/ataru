@@ -2,6 +2,7 @@
   (:require [cljs.test :as test]
             [ataru.application-common.option-visibility-test]
             [ataru.hakija.oppija-session-test]
+            [ataru.hakija.application-handlers-test]
             [ataru.cljs-util-test]
             [ataru.date-test]
             [ataru.dob-test]

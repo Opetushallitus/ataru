@@ -850,9 +850,13 @@
                          (update :content #(walk/postwalk omit-invalid %)))]
         (when (not-empty (:content form))
           (try
-            (when-let [fragments (seq (form-diff/as-operations snapshot form))]
-              (asyncm/<? (update-form-with-fragment form fragments))
-              (reset! last-saved-snapshot form))
+            ;; Palvelin tekee saman henkilötieto-osion muutoksen tallennuksessa. Kun se tehdään
+            ;; jo tässä, tallennettu tila vastaa palvelimen versiota, eivätkä myöhemmät osion
+            ;; päivitykset tai poistot kaadu vanhentuneeseen vertailukohtaan.
+            (let [form (pm/ensure-payment-module-person-info form)]
+              (when-let [fragments (seq (form-diff/as-operations snapshot form))]
+                (asyncm/<? (update-form-with-fragment form fragments))
+                (reset! last-saved-snapshot form)))
             (catch js/Error error
               (prn error)
               (dispatch [:snackbar-message

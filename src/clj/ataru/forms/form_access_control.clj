@@ -12,6 +12,7 @@
     [ataru.forms.form-payment-info :as payment-info]
     [ataru.kk-application-payment.utils :as payment-utils]
     [ataru.time :as time]
+    [ataru.component-data.person-info-module :as person-info-module]
     [taoensso.timbre :as log]))
 
 (def synthetic-application-permalock-user "synteettinen_hakemus")
@@ -190,7 +191,9 @@
 (defn post-form [form session tarjonta-service organization-service audit-logger]
   (let [organization-oids (map :oid (get-organizations-with-edit-rights session))
         first-org-oid     (first organization-oids)
-        form-with-org     (assoc form :organization-oid (or (:organization-oid form) first-org-oid))
+        form-with-org     (-> form
+                              (assoc :organization-oid (or (:organization-oid form) first-org-oid))
+                              (person-info-module/ensure-payment-module-person-info))
         previous-version  (form-to-be-saved form)]
     (check-form-field-id-duplicates form)
     (check-edit-authorization
