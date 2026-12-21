@@ -20,7 +20,7 @@
    :birth-date    "bday"})
 
 (defn autocomplete-value
-  "Palauttaa tekstikentän autocomplete-arvon. Henkilötietokentille annetaan
+  "Palauttaa teksti- tai sähköpostikentän autocomplete-arvon. Henkilötietokentille annetaan
   kentän tarkoitus, muille kentille automaattitäyttö estetään. Virkailijan
   muokatessa hakemusta automaattitäyttö estetään aina, jottei selain tarjoa
   virkailijan omia tietoja hakijan tiedoiksi."

@@ -543,10 +543,32 @@ test('henkilötietokenttien tarkoitus on ohjelmallisesti määritelty', async ()
     'autocomplete',
     'new-password'
   )
+  // Lomakkeen ensimmäinen oma tekstikysymys
   await expect(getFormFields().nth(14).locator('input')).toHaveAttribute(
     'autocomplete',
     'new-password'
   )
+})
+
+test('automaattisesti täytetty etunimi esitäyttää kutsumanimen, vaikka täyttö aloitetaan muusta kentästä', async () => {
+  const firstName = page.getByTestId('first-name-input')
+  const preferredName = page.getByTestId('preferred-name-input')
+  await page.getByTestId('email-input').focus()
+  // Selain täyttää etunimen taustalla: kenttä ei saa eikä menetä fokusta
+  await firstName.evaluate((input: HTMLInputElement) => {
+    const setValue = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value'
+    )!.set!
+    setValue.call(input, ' Aku Petteri ')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await expect(firstName).toHaveValue('Aku Petteri')
+  await expect(preferredName).toHaveValue('Aku')
+  await expect(page.getByTestId('email-input')).toBeFocused()
+
+  await firstName.fill('')
+  await preferredName.fill('')
 })
 
 test('radioryhmän ohjeteksti ja näppäimistökäyttö ovat saavutettavia', async () => {

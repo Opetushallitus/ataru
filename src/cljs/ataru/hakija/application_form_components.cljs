@@ -103,6 +103,13 @@
     (let [value (-> evt .-target .-value)]
       (handler value))))
 
+(defn- changed-in-background?
+  "Kertoo, muuttuiko kentän arvo ilman, että kenttä on aktiivinen, esimerkiksi kun selain täyttää
+   henkilötiedot automaattisesti toisesta kentästä aloitettuna. Silloin kenttä ei saa eikä menetä
+   fokusta, joten muutos käsitellään kuten kentästä poistuminen."
+  [evt]
+  (not (identical? (.-target evt) (.-activeElement js/document))))
+
 (defn email-field [field-descriptor idx]
       (let [id            (keyword (:id field-descriptor))
             size          (get-in field-descriptor [:params :size])
@@ -146,11 +153,20 @@
                                                                       :value (trimmed-or-empty-value value))
                                                                (on-change (trimmed-or-empty-value value))
                                                                (textual-field-blur field-descriptor)))
-                              :on-change    (event->value (fn [value]
-                                                              (swap! local-state assoc
-                                                                   :focused? true
-                                                                   :value value)
-                                                              (on-change value)))
+                              :on-change    (fn [evt]
+                                              (let [value (-> evt .-target .-value)]
+                                                (if (changed-in-background? evt)
+                                                  (let [trimmed (trimmed-or-empty-value value)]
+                                                    (swap! local-state assoc
+                                                           :focused? false
+                                                           :value trimmed)
+                                                    (on-change trimmed)
+                                                    (textual-field-blur field-descriptor))
+                                                  (do
+                                                    (swap! local-state assoc
+                                                           :focused? true
+                                                           :value value)
+                                                    (on-change value)))))
                               :required      (is-required-field? field-descriptor)
                               :aria-invalid  (not (:valid answer))
                               :autoComplete  (autocomplete/autocomplete-value id @virkailija?)
@@ -315,11 +331,20 @@
                                           :value (trimmed-or-empty-value value))
                                    (on-change (trimmed-or-empty-value value))
                                    (on-blur evt))
-                   :on-change    (event->value (fn [value]
-                                                 (swap! local-state assoc
-                                                        :focused? true
-                                                        :value value)
-                                                 (on-change value)))
+                   :on-change    (fn [evt]
+                                   (let [value (-> evt .-target .-value)]
+                                     (if (changed-in-background? evt)
+                                       (let [trimmed (trimmed-or-empty-value value)]
+                                         (swap! local-state assoc
+                                                :focused? false
+                                                :value trimmed)
+                                         (on-change trimmed)
+                                         (on-blur evt))
+                                       (do
+                                         (swap! local-state assoc
+                                                :focused? true
+                                                :value value)
+                                         (on-change value)))))
                    :required     (is-required-field? field-descriptor)
                    :aria-invalid (not valid)
                    :tab-index    "0"
