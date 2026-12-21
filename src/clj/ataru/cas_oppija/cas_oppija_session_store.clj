@@ -25,7 +25,8 @@
   (crypto/sha256-hex key))
 
 (defn persist-session! [key ticket data user-agent]
-  (log/info "Persisting oppija session, auth-type" (:auth-type data))
+  ; Istunnon tiedot (mm. hetu) kirjataan ongelmanselvitystä varten, mutta ei avainta eikä CAS-tikettiä.
+  (log/info "Persisting oppija session, data" data)
   (exec :db yesql-add-oppija-session-query! {:key    (key-hash key)
                                              :ticket ticket
                                              :data   (assoc data :user-agent user-agent)}))

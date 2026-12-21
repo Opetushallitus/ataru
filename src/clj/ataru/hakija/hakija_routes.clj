@@ -610,8 +610,7 @@
             oppija-session-from-db (when tunnistautunut?
                                      (read-oppija-session request))]
         (log/info "Submit application, tunnistautunut" tunnistautunut?
-                  ", session logged in" (:logged-in oppija-session-from-db)
-                  ", auth-type" (get-in oppija-session-from-db [:data :auth-type]))
+                  ", session" (hakija-application-service/loggable-oppija-session oppija-session-from-db))
         (match (hakija-application-service/handle-application-submit
                  form-by-id-cache
                  koodisto-cache
@@ -956,7 +955,7 @@
       :body [has-applied-params ataru-schema/HasAppliedParams]
       (let [{:keys [haku-oid ssn email eidas-id]} has-applied-params
             oppija-session-from-db (read-oppija-session request)]
-        (log/info "Checking has-applied for haku" haku-oid "by" (cond (some? ssn) "ssn" (some? eidas-id) "eidas-id" (some? email) "email" :else "none") "logged-in" (boolean (:logged-in oppija-session-from-db)))
+        (log/info "Checking has-applied" has-applied-params "logged-in" (boolean (:logged-in oppija-session-from-db)))
         (cond (some? ssn)
               (response/ok (application-store/has-ssn-applied haku-oid ssn))
               (some? eidas-id)

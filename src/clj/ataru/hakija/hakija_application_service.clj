@@ -271,9 +271,16 @@
                             answer)))))
 
 (defn- loggable-application
-  "Hakemus lokiriville ilman vastauksia ja salaisuuksia, joilla pääsee lukemaan ja muokkaamaan hakemusta."
+  "Hakemus lokiriville ilman salaisuuksia, joilla pääsee lukemaan ja muokkaamaan hakemusta. Vastaukset
+   (mm. hetu ja sähköposti) kirjataan ongelmanselvitystä varten."
   [application]
-  (dissoc application :answers :secret :virkailija-secret))
+  (dissoc application :secret :virkailija-secret))
+
+(defn loggable-oppija-session
+  "Oppijan istunto lokiriville ilman istunnon avainta, joka on kirjautumistunniste. Istunnon tiedot
+   (mm. hetu) kirjataan ongelmanselvitystä varten."
+  [oppija-session]
+  (dissoc oppija-session :key))
 
 (defn- inactivated-application? [application-key]
   (= "inactivated" (:state (application-store/get-application-review application-key))))
@@ -461,7 +468,7 @@
     (when (not-empty cannot-edit-fields)
       (log/warnf "Skipping uneditable updated answers in application %s: %s" (:key latest-application) (str (vec cannot-edit-fields))))
     (when (not-empty hakeminen-tunnistautuneena-validation-errors)
-      (log/error "Error(s) when validating fields from oppija-session, auth-type" (get-in oppija-session [:data :auth-type]) ":" (pr-str hakeminen-tunnistautuneena-validation-errors)))
+      (log/error "Error(s) when validating fields from oppija-session" (loggable-oppija-session oppija-session) ":" (pr-str hakeminen-tunnistautuneena-validation-errors)))
     (cond
       (and tunnistautunut? (not (:logged-in oppija-session)))
       {:passed? false
