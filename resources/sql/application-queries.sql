@@ -508,6 +508,11 @@ WHERE a.key = :application_key AND
                   WHERE a2.key = a.key AND
                         a2.id > a.id);
 
+-- name: yesql-lock-application-key-for-update
+-- Transaktion ajan voimassa oleva lukko hakemuksen avaimelle. Otetaan ennen viimeisimmän version
+-- lukemista, jotta samanaikainen tallennus odottaa edellisen valmistumista ja näkee sen version.
+SELECT 1 AS locked FROM (SELECT pg_advisory_xact_lock(hashtext(:application_key))) AS application_lock;
+
 -- name: yesql-get-latest-version-by-key-lock-for-update
 SELECT a.id,
        a.key,
@@ -586,6 +591,13 @@ WHERE id = (SELECT max(a.id)
             WHERE las.id IS NULL AND
                   application_secrets.secret = :secret)
 FOR UPDATE;
+
+-- name: yesql-get-application-key-for-virkailija-secret
+-- Hakemuksen avain virkailijan muokkaus- tai uudelleenkirjoitussalaisuudelle lukitsematta rivejä
+SELECT application_key FROM virkailija_update_secrets WHERE secret = :virkailija_secret
+UNION ALL
+SELECT application_key FROM virkailija_rewrite_secrets WHERE secret = :virkailija_secret
+LIMIT 1;
 
 -- name: yesql-get-application-count-for-secret
 SELECT count(id) AS count

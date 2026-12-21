@@ -1006,6 +1006,28 @@
     (let [resp (handler (oppija-request :get (str "/hakemus/api/oppija/application/" @oppija-application-key) "oppija-owner"))]
       (should= 200 (:status resp))))
 
+  (it "gets the application by ssn when the session has no person although the application has one"
+    (persist-oppija-session! "oppija-owner-without-person" "strong" nil {:ssn {:value "010101A123N" :locked true}})
+    (persist-oppija-session! "oppija-other-without-person" "strong" nil {:ssn {:value "020202A0202" :locked true}})
+    (should= 200 (:status (handler (oppija-request :get (str "/hakemus/api/oppija/application/" @oppija-application-key)
+                                                   "oppija-owner-without-person"))))
+    (should= 404 (:status (handler (oppija-request :get (str "/hakemus/api/oppija/application/" @oppija-application-key)
+                                                   "oppija-other-without-person")))))
+
+  (it "does not fall back to the ssn when the session has a different person"
+    (persist-oppija-session! "oppija-other-person-same-ssn" "strong" "1.2.3.4.5.77" {:ssn {:value "010101A123N" :locked true}})
+    (should= 404 (:status (handler (oppija-request :get (str "/hakemus/api/oppija/application/" @oppija-application-key)
+                                                   "oppija-other-person-same-ssn")))))
+
+  (it "gets the application by eidas id when the session has no person although the application has one"
+    (set-application-owner! @oppija-application-key "1.2.3.4.5.6" {:session {:data {:auth-type "eidas" :eidas-id "FI/SE/eidas-1"}}})
+    (persist-oppija-session! "oppija-eidas-without-person" "eidas" nil {} "FI/SE/eidas-1")
+    (persist-oppija-session! "oppija-eidas-other-without-person" "eidas" nil {} "FI/SE/eidas-2")
+    (should= 200 (:status (handler (oppija-request :get (str "/hakemus/api/oppija/application/" @oppija-application-key)
+                                                   "oppija-eidas-without-person"))))
+    (should= 404 (:status (handler (oppija-request :get (str "/hakemus/api/oppija/application/" @oppija-application-key)
+                                                   "oppija-eidas-other-without-person")))))
+
   (it "does not open the application with the session when authenticated applying is turned off"
     (with-redefs [fc/feature-enabled? (constantly false)]
       (should= 404 (:status (handler (oppija-request :get (str "/hakemus/api/oppija/application/" @oppija-application-key) "oppija-owner"))))
@@ -1020,6 +1042,23 @@
                         (set (map :key (jdbc/query conn ["SELECT key FROM oppija_sessions"]))))]
       (should-not (contains? stored-keys "oppija-owner"))
       (should (contains? stored-keys (oss/key-hash "oppija-owner")))))
+
+  (it "accepts a session stored before key hashing without a user agent during the transition"
+    (let [legacy-key "0f8e7d6c-5b4a-4321-9876-abcdef012345"]
+      (ataru-db/exec :db oss/yesql-add-oppija-session-query! {:key    legacy-key
+                                                              :ticket "ST-legacy"
+                                                              :data   {:auth-type  "strong"
+                                                                       :person-oid "1.2.3.4.5.6"
+                                                                       :fields     {}}})
+      (try
+        (should= 200 (:status (handler (oppija-request :get (str "/hakemus/api/oppija/application/" @oppija-application-key)
+                                                       legacy-key nil "any-browser"))))
+        (finally
+          (oss/delete-session-by-key! legacy-key)))))
+
+  (it "does not accept the stored hash of a session key as a session key"
+    (should= 401 (:status (handler (oppija-request :get (str "/hakemus/api/oppija/application/" @oppija-application-key)
+                                                   (oss/key-hash "oppija-owner"))))))
 
   (it "does not get the application of another person"
     (let [resp (handler (oppija-request :get (str "/hakemus/api/oppija/application/" @oppija-application-key) "oppija-other"))]
@@ -1076,6 +1115,22 @@
   (it "does not edit the application with weak authentication"
     (should= 404 (:status (handler (oppija-request :put "/hakemus/api/oppija/application" "oppija-weak"
                                                    (oppija-edit-body))))))
+
+  (it "does not save changes to an inactivated application"
+    (let [set-state! (fn [state]
+                       (jdbc/with-db-transaction [conn {:datasource (ataru-db/get-datasource :db)}]
+                         (jdbc/execute! conn ["UPDATE application_reviews SET state = ? WHERE application_key = ?"
+                                              state @oppija-application-key])))
+          latest-id  (:id (store/get-latest-application-by-key @oppija-application-key))]
+      (set-state! "inactivated")
+      (try
+        (let [resp (parse-body (handler (oppija-request :put "/hakemus/api/oppija/application" "oppija-owner"
+                                                        (oppija-edit-body))))]
+          (should= 400 (:status resp))
+          (should= "inactivated" (get-in resp [:body :code]))
+          (should= latest-id (:id (store/get-latest-application-by-key @oppija-application-key))))
+        (finally
+          (set-state! "unprocessed")))))
 
   (it "does not save changes made to an application version that is no longer the latest"
     (let [latest-id (:id (store/get-latest-application-by-key @oppija-application-key))

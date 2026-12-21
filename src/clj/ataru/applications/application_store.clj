@@ -333,8 +333,8 @@
     (unwrap-application application)
     (throw (ex-info "No existing form found when updating" {:secret secret}))))
 
-;; Oppijan sessiopohjainen muokkaus. Kutsujan vastuulla on tarkistaa ennen tätä, että hakemus kuuluu
-;; kirjautuneelle oppijalle.
+;; Oppijan ja virkailijan sessiopohjainen muokkaus. Kutsujan vastuulla on tarkistaa ennen tätä, että
+;; hakemus kuuluu kirjautuneelle oppijalle tai virkailijalla on siihen oikeus.
 (defn- get-latest-version-by-key-and-lock-for-update [application-key conn]
   (if-let [application (first (queries/yesql-get-latest-version-by-key-lock-for-update {:application_key application-key} {:connection conn}))]
     (unwrap-application application)
@@ -593,6 +593,31 @@
                                                      audit-session
                                                      audit-logger)))))))
 
+(defn- lock-application-key!
+  "Lukitsee hakemuksen avaimen transaktion ajaksi ennen viimeisimmän version lukemista. Pelkkä rivilukko
+   ei riitä: kysely valitsee viimeisimmän version ennen lukon odottamista, joten samanaikainen tallennus
+   saisi edellisen tallennuksen jälkeen vanhan version, ja avatun version tarkistus menisi läpi tai
+   tallennus kirjoittaisi edellisen yli. Lukko otetaan kaikissa tallennuspoluissa ennen rivilukkoa, joten
+   polut odottavat toisiaan eivätkä lukitse toisiaan ristiin. Salaisuuksilla avain haetaan lukitsematta."
+  [conn {:keys [secret virkailija-secret oppija-edit-key virkailija-session-edit] :as new-application}]
+  (let [connection      {:connection conn}
+        application-key (cond
+                          (not-blank? oppija-edit-key)
+                          oppija-edit-key
+
+                          (some? virkailija-session-edit)
+                          (:key new-application)
+
+                          (not-blank? secret)
+                          (:application_key (first (queries/yesql-get-application-key-for-any-version-of-secret
+                                                     {:secret secret} connection)))
+
+                          :else
+                          (:application_key (first (queries/yesql-get-application-key-for-virkailija-secret
+                                                     {:virkailija_secret virkailija-secret} connection))))]
+    (when (not-blank? application-key)
+      (queries/yesql-lock-application-key-for-update {:application_key application-key} connection))))
+
 (defn update-application
   "Tallentaa hakemuksesta uuden version. Muokkaaja tunnistetaan hakijan salaisuudesta, virkailijan
    salaisuudesta tai sessiopohjaisessa muokkauksessa avaimista :oppija-edit-key ja :virkailija-session-edit,
@@ -616,6 +641,7 @@
                                              (if-let [oid (get-virkailija-oid-for-rewrite-secret conn virkailija-secret)]
                                                [oid true]
                                                [(get-virkailija-oid-for-update-secret conn virkailija-secret) false]))
+          _                                (lock-application-key! conn new-application)
           old-application                  (cond
                                              ; Uudelleenkirjoituksessa hakemuksen henkilö jätetään pois kuten
                                              ; salaisuuteen perustuvassa uudelleenkirjoituksessa.
