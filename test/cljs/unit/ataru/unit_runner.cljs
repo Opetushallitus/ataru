@@ -28,7 +28,8 @@
             [ataru.hakija.form-tools-test]
             [ataru.liitteet-test]
             [ataru.virkailija.application.excel-download.excel-utils-test]
-            [ataru.hakija.application-hakukohde-util-test])
+            [ataru.hakija.application-hakukohde-util-test]
+            [ataru.hakija.autocomplete-test])
   (:require-macros [ataru.unit-runner-macros :refer [run-all-cljs-unit-tests]]))
 
 (enable-console-print!)

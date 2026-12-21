@@ -1,5 +1,6 @@
 (ns ataru.hakija.application-form-components
   (:require [ataru.hakija.application-view-icons :as icons]
+            [ataru.hakija.autocomplete :as autocomplete]
             [re-frame.core :refer [subscribe dispatch]]
             [cljs.core.match :refer-macros [match]]
             [ataru.application-common.application-field-common
@@ -30,8 +31,6 @@
             [ataru.application-common.accessibility-util :as a11y]
             [ataru.application-common.components.link-component :as link-component]
             [ataru.constants :as constants]))
-
-(defonce autocomplete-off "new-password")
 
 (declare render-field)
 (declare render-duplicate-fields)
@@ -104,6 +103,13 @@
     (let [value (-> evt .-target .-value)]
       (handler value))))
 
+(defn- changed-in-background?
+  "Kertoo, muuttuiko kentän arvo ilman, että kenttä on aktiivinen, esimerkiksi kun selain täyttää
+   henkilötiedot automaattisesti toisesta kentästä aloitettuna. Silloin kenttä ei saa eikä menetä
+   fokusta, joten muutos käsitellään kuten kentästä poistuminen."
+  [evt]
+  (not (identical? (.-target evt) (.-activeElement js/document))))
+
 (defn email-field [field-descriptor idx]
       (let [id            (keyword (:id field-descriptor))
             size          (get-in field-descriptor [:params :size])
@@ -114,7 +120,8 @@
             lang          @(subscribe [:application/form-language])
             text-main     (tu/get-hakija-translation :email-info-text lang)
             text-verify   (tu/get-hakija-translation :verify-email lang)
-            cannot-view?  @(subscribe [:application/cannot-view? id])]
+            cannot-view?  @(subscribe [:application/cannot-view? id])
+            virkailija?   (subscribe [:application/virkailija?])]
            (fn [field-descriptor idx]
                (let [answer        @(subscribe [:application/answer id idx nil])
                      on-change     #(if idx
@@ -146,14 +153,23 @@
                                                                       :value (trimmed-or-empty-value value))
                                                                (on-change (trimmed-or-empty-value value))
                                                                (textual-field-blur field-descriptor)))
-                              :on-change    (event->value (fn [value]
-                                                              (swap! local-state assoc
-                                                                   :focused? true
-                                                                   :value value)
-                                                              (on-change value)))
+                              :on-change    (fn [evt]
+                                              (let [value (-> evt .-target .-value)]
+                                                (if (changed-in-background? evt)
+                                                  (let [trimmed (trimmed-or-empty-value value)]
+                                                    (swap! local-state assoc
+                                                           :focused? false
+                                                           :value trimmed)
+                                                    (on-change trimmed)
+                                                    (textual-field-blur field-descriptor))
+                                                  (do
+                                                    (swap! local-state assoc
+                                                           :focused? true
+                                                           :value value)
+                                                    (on-change value)))))
                               :required      (is-required-field? field-descriptor)
                               :aria-invalid  (not (:valid answer))
-                              :autoComplete  autocomplete-off
+                              :autoComplete  (autocomplete/autocomplete-value id @virkailija?)
                               :value         value
                               :default-value (if @(subscribe [:application/cannot-view? id])
                                                  "***********"
@@ -222,7 +238,7 @@
                                                          " application__form-field-error"
                                                          " application__form-text-input--normal"))
                                     :aria-invalid (not (:valid answer))
-                                    :autoComplete autocomplete-off
+                                    :autoComplete autocomplete/autocomplete-off
                                     :data-test-id "verify-email-input"}
                                    (validation-error-describedby
                                      verify-error-id
@@ -256,6 +272,7 @@
         disabled?    (subscribe [:application/disabled? id])
         cannot-view? (subscribe [:application/cannot-view? id])
         cannot-edit? (subscribe [:application/cannot-edit? id])
+        virkailija?  (subscribe [:application/virkailija?])
         local-state  (r/atom {:focused? false :value nil})]
     (fn [field-descriptor idx]
       (let [languages        @languages
@@ -314,15 +331,24 @@
                                           :value (trimmed-or-empty-value value))
                                    (on-change (trimmed-or-empty-value value))
                                    (on-blur evt))
-                   :on-change    (event->value (fn [value]
-                                                 (swap! local-state assoc
-                                                        :focused? true
-                                                        :value value)
-                                                 (on-change value)))
+                   :on-change    (fn [evt]
+                                   (let [value (-> evt .-target .-value)]
+                                     (if (changed-in-background? evt)
+                                       (let [trimmed (trimmed-or-empty-value value)]
+                                         (swap! local-state assoc
+                                                :focused? false
+                                                :value trimmed)
+                                         (on-change trimmed)
+                                         (on-blur evt))
+                                       (do
+                                         (swap! local-state assoc
+                                                :focused? true
+                                                :value value)
+                                         (on-change value)))))
                    :required     (is-required-field? field-descriptor)
                    :aria-invalid (not valid)
                    :tab-index    "0"
-                   :autoComplete autocomplete-off
+                   :autoComplete (autocomplete/autocomplete-value id @virkailija?)
                    :value        (cond cannot-view?
                                        "***********"
                                        (:focused? @local-state)
@@ -420,7 +446,7 @@
            :aria-invalid    (not valid)
            :aria-labelledby field-label-id
            :tab-index       "0"
-           :autoComplete    autocomplete-off
+           :autoComplete    autocomplete/autocomplete-off
            :on-blur         on-blur
            :on-change       on-change}]
          (when (and (not cannot-edit?) (not last?))
@@ -861,7 +887,7 @@
           :aria-describedby (when (not valid) (validation-error-id error-field-id))
           :aria-labelledby labelledby
           :tab-index       "0"
-          :autoComplete    autocomplete-off}]))))
+          :autoComplete    autocomplete/autocomplete-off}]))))
 
 (defn- validation-error-for-validator [{:keys [field-descriptor error-field-id]} validator-keyword]
   (let [id             (keyword (:id field-descriptor))
