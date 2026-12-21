@@ -181,6 +181,58 @@ const injectEditFieldFormData = async (page: Page, formId: number) => {
   }
 }
 
+// Testiympäristössä ei ole liitepalvelua, joten liitteen lataus palvelimelle simuloidaan.
+const mockAttachmentUpload = async (page: Page): Promise<void> => {
+  await page.route('**/hakemus/api/files/signed-upload**', (route) =>
+    route.fulfill({
+      json: {
+        key: 'pw-liite-key',
+        'signed-url': '/pw-signed-upload/pw-liite-key',
+      },
+    })
+  )
+  await page.route('**/pw-signed-upload/**', (route) =>
+    route.fulfill({ status: 200, body: '' })
+  )
+  await page.route('**/hakemus/api/files/mark-upload-delivered**', (route) =>
+    route.fulfill({ status: 201, json: {} })
+  )
+}
+
+const attachmentContent = '%PDF-1.4\n%%EOF\n'
+
+const addAttachment = async (
+  page: Page,
+  filename: string,
+  content: string = attachmentContent
+): Promise<void> => {
+  await page.locator('#pw-f-18-attachment-upload-button').setInputFiles({
+    name: filename,
+    mimeType: 'application/pdf',
+    buffer: Buffer.from(content),
+  })
+  await expect(
+    page.locator('.application__form-attachment-check-mark')
+  ).toBeVisible()
+}
+
+const previewLink = (page: Page) =>
+  page.getByRole('link', {
+    name: 'Esikatsele liite (avautuu uuteen välilehteen)',
+  })
+
+const downloadLink = (page: Page) =>
+  page.getByRole('link', { name: 'Lataa liite' })
+
+const removeButton = (page: Page) =>
+  page.getByRole('button', { name: 'Poista liite' })
+
+const fetchBlob = (page: Page, url: string) =>
+  page.evaluate(async (blobUrl) => {
+    const blob = await (await fetch(blobUrl)).blob()
+    return { type: blob.type, text: await blob.text() }
+  }, url)
+
 const getFormFields = (page: Page) =>
   page.locator('.application__form-content-area .application__form-field')
 
@@ -357,6 +409,179 @@ test.describe('Hakijan hakemuksen muokkaus', () => {
     await expect(page.getByTestId('phone-input')).toHaveValue(
       seededValues.phone
     )
+  })
+
+  test('liitteen voi esikatsella ja ladata ennen hakemuksen lähettämistä', async () => {
+    const formKey = requireValue(lomakkeenAvain, 'Missing form key')
+    await mockAttachmentUpload(page)
+    await page.goto(getHakijanNakymanOsoite(formKey))
+
+    await addAttachment(page, 'liite.pdf')
+
+    const preview = previewLink(page)
+    await expect(preview).toHaveAttribute('href', /^blob:/)
+    await expect(preview).toHaveAttribute('target', '_blank')
+    await expect(preview).toHaveAttribute('rel', 'noopener noreferrer')
+    await expect(preview).toHaveAccessibleDescription(/liite\.pdf/)
+    const href = requireValue(
+      await preview.getAttribute('href'),
+      'Missing attachment link'
+    )
+
+    const download = downloadLink(page)
+    await expect(download).toHaveAttribute('href', href)
+    await expect(download).toHaveAttribute('download', 'liite.pdf')
+
+    // Tyyppi tunnistetaan tiedoston sisällöstä
+    expect(await fetchBlob(page, href)).toEqual({
+      type: 'application/pdf',
+      text: attachmentContent,
+    })
+
+    // Latauksen jälkeen muistutetaan poistamaan tiedosto yhteiskäyttöiseltä koneelta
+    const downloadEvent = page.waitForEvent('download')
+    await download.click()
+    expect((await downloadEvent).suggestedFilename()).toBe('liite.pdf')
+    const dialog = page.getByRole('dialog', {
+      name: 'Liite ladattiin onnistuneesti',
+    })
+    await expect(dialog).toBeVisible()
+    await expect(dialog).toHaveAccessibleDescription(
+      'Jos latasit tiedoston yhteiskäyttöiselle tietokoneelle, muista poistaa se käytön jälkeen.'
+    )
+    await expect(
+      dialog.getByRole('heading', { name: 'Liite ladattiin onnistuneesti' })
+    ).toBeFocused()
+    // Modaalin voi sulkea sekä kulman sulkupainikkeesta että Sulje-painikkeesta
+    const closeButtons = dialog.getByRole('button', { name: 'Sulje' })
+    await expect(closeButtons).toHaveCount(2)
+    await closeButtons.first().click()
+    await expect(dialog).toBeHidden()
+
+    await download.click()
+    await expect(dialog).toBeVisible()
+    await closeButtons.last().click()
+    await expect(dialog).toBeHidden()
+  })
+
+  test('liitteen toimintojen selite näytetään työkaluvihjeenä', async () => {
+    const formKey = requireValue(lomakkeenAvain, 'Missing form key')
+    await mockAttachmentUpload(page)
+    await page.goto(getHakijanNakymanOsoite(formKey))
+
+    await addAttachment(page, 'liite.pdf')
+    const tooltip = page
+      .locator('.application__attachment-action-tooltip')
+      .filter({ hasText: 'Esikatsele liite' })
+
+    await expect(tooltip).toBeHidden()
+    await previewLink(page).hover()
+    await expect(tooltip).toBeVisible()
+    // Esikatselu avautuu uuteen välilehteen, joten vihjeessä on uuden ikkunan kuvake
+    await expect(tooltip.locator('.zmdi-open-in-new')).toBeVisible()
+    await expect(
+      page
+        .locator('.application__attachment-action-tooltip')
+        .filter({ hasText: 'Lataa liite' })
+        .locator('.zmdi-open-in-new')
+    ).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(tooltip).toBeHidden()
+
+    await page.mouse.move(0, 0)
+    await downloadLink(page).focus()
+    await page.keyboard.press('Shift+Tab')
+    await expect(previewLink(page)).toBeFocused()
+    await expect(tooltip).toBeVisible()
+  })
+
+  test('liitteen poistoa vahvistettaessa muut toiminnot piilotetaan', async () => {
+    const formKey = requireValue(lomakkeenAvain, 'Missing form key')
+    await mockAttachmentUpload(page)
+    await page.goto(getHakijanNakymanOsoite(formKey))
+
+    await addAttachment(page, 'liite.pdf')
+    const href = requireValue(
+      await downloadLink(page).getAttribute('href'),
+      'Missing attachment link'
+    )
+
+    await removeButton(page).click()
+    const cancel = page.getByRole('button', { name: 'Älä poista' })
+    await expect(cancel).toBeFocused()
+    // Hiirellä avattaessa fokusrengasta ei näytetä
+    await expect(cancel).toHaveCSS('box-shadow', 'none')
+    await expect(previewLink(page)).toHaveCount(0)
+    await expect(downloadLink(page)).toHaveCount(0)
+    await expect(removeButton(page)).toHaveCount(0)
+
+    await cancel.click()
+    await expect(removeButton(page)).toBeFocused()
+    await expect(previewLink(page)).toBeVisible()
+
+    // Näppäimistöllä avattaessa fokusrengas näytetään
+    await page.keyboard.press('Enter')
+    await expect(cancel).toBeFocused()
+    await expect(cancel).not.toHaveCSS('box-shadow', 'none')
+    await page.keyboard.press('Enter')
+    await expect(removeButton(page)).toBeFocused()
+
+    await removeButton(page).click()
+    await page.getByRole('button', { name: 'Vahvista poisto' }).click()
+    await expect(page.getByText('liite.pdf')).toHaveCount(0)
+    // Poistetun liitteen osoite vapautetaan selaimen muistista
+    await expect(fetchBlob(page, href)).rejects.toThrow()
+  })
+
+  test('liitettä, jota selain ei osaa näyttää, voi vain ladata', async () => {
+    const formKey = requireValue(lomakkeenAvain, 'Missing form key')
+    await mockAttachmentUpload(page)
+    await page.goto(getHakijanNakymanOsoite(formKey))
+
+    // Tiedostopääte ei ratkaise tyyppiä, vaan tiedoston sisältö
+    const content = '<html><body>liite</body></html>'
+    await addAttachment(page, 'liite.pdf', content)
+
+    await expect(previewLink(page)).toHaveCount(0)
+    await expect(downloadLink(page)).toHaveAttribute('download', 'liite.pdf')
+    const href = requireValue(
+      await downloadLink(page).getAttribute('href'),
+      'Missing attachment link'
+    )
+    expect(await fetchBlob(page, href)).toEqual({
+      type: 'application/octet-stream',
+      text: content,
+    })
+  })
+
+  test('hakemuksen muokkauksessa lisätyn liitteen voi esikatsella lähettämiseen asti', async () => {
+    const secret = requireModifySecret(modifySecret)
+    await mockAttachmentUpload(page)
+    await page.goto(`/hakemus?modify=${secret}`)
+
+    await addAttachment(page, 'liite.pdf')
+    await expect(previewLink(page)).toBeVisible()
+    const href = requireValue(
+      await downloadLink(page).getAttribute('href'),
+      'Missing attachment link'
+    )
+
+    // Liitettä ei ole oikeasti tallennettu, joten myös lähetys simuloidaan
+    const submitUrl = '**/hakemus/api/application'
+    await page.route(submitUrl, (route) =>
+      route.request().method() === 'PUT'
+        ? route.fulfill({ status: 200, json: {} })
+        : route.continue()
+    )
+    try {
+      await getSubmitButton(page).click()
+      await expect(previewLink(page)).toHaveCount(0)
+      await expect(downloadLink(page)).toHaveCount(0)
+      // Lähetetyn hakemuksen liitteiden osoitteet vapautetaan selaimen muistista
+      await expect(fetchBlob(page, href)).rejects.toThrow()
+    } finally {
+      await page.unroute(submitUrl)
+    }
   })
 
   test('näyttää oikeat aiemmin täytetyt vastaukset', async () => {
@@ -675,6 +900,298 @@ test.describe('Hakijan hakemuksen muokkaus vahvasti tunnistautuneena', () => {
         name: 'Poista vastausvaihtoehto',
       })
     ).toHaveCount(1)
+  })
+
+  test('avaa ja tallentaa hakemuksen oppijan sessiolla ilman salaisuutta', async ({
+    browser,
+  }) => {
+    const formKey = requireValue(lomakkeenAvain, 'Missing form key')
+    const sessionPage = await browser.newPage()
+    // The fake person service gives the application the person oid 1.2.3.4.5.6,
+    // so the session is created for the same person
+    const bootstrapResponse = await sessionPage.request.post(
+      '/hakemus/fake-strong-auth-session?person-oid=1.2.3.4.5.6'
+    )
+    expect(bootstrapResponse.ok()).toBeTruthy()
+    await sessionPage.goto(getHakijanNakymanOsoite(formKey))
+
+    await fillField(
+      sessionPage,
+      sessionPage.getByTestId('email-input'),
+      'session-edit@example.com'
+    )
+    await fillField(
+      sessionPage,
+      sessionPage.getByTestId('verify-email-input'),
+      'session-edit@example.com'
+    )
+    await fillField(
+      sessionPage,
+      sessionPage.getByTestId('phone-input'),
+      '0401234567'
+    )
+    await fillField(
+      sessionPage,
+      sessionPage.getByTestId('address-input'),
+      'Testikatu 1 A 2'
+    )
+    await fillField(
+      sessionPage,
+      sessionPage.getByTestId('postal-code-input'),
+      '40100'
+    )
+    await sessionPage.getByTestId('postal-code-input').press('Tab')
+    await fillField(
+      sessionPage,
+      sessionPage.getByTestId('postal-office-input'),
+      'JYVÄSKYLÄ'
+    )
+    await selectOption(
+      sessionPage,
+      sessionPage.getByRole('combobox', { name: /Kansalaisuus/i }).first(),
+      { label: 'Suomi' }
+    )
+    await selectOption(sessionPage, sessionPage.getByTestId('language-input'), {
+      label: 'suomi',
+    })
+
+    const [submitResponse] = await Promise.all([
+      waitForResponse(sessionPage, 'POST', (url) =>
+        url.includes(getHakemuksenLahettamisenOsoite())
+      ),
+      getSubmitButton(sessionPage).click(),
+    ])
+    const applicationId =
+      await getApplicationIdFromSubmitResponse(submitResponse)
+    const hakijaSecret = await getApplicationSecretById(
+      sessionPage,
+      applicationId
+    )
+    const applicationResponse = await sessionPage.request.get(
+      `/hakemus/api/application?secret=${hakijaSecret}`
+    )
+    const applicationKey = (
+      (await applicationResponse.json()) as { application: { key: string } }
+    ).application.key
+
+    // The population register data has changed after the application was
+    // submitted: the new session has a different home town
+    const changedSessionResponse = await sessionPage.request.post(
+      '/hakemus/fake-strong-auth-session?person-oid=1.2.3.4.5.6&home-town=091'
+    )
+    expect(changedSessionResponse.ok()).toBeTruthy()
+
+    await sessionPage.goto(`/hakemus/auth/application/${applicationKey}`)
+
+    // The applicant is told how long the application can be edited
+    await expect(
+      sessionPage.getByRole('heading', { name: 'Hakemuksen muokkaaminen' })
+    ).toBeVisible()
+    await expect(
+      sessionPage.getByText(
+        /Kirjautuminen on voimassa neljä tuntia kirjautumisesta\. Voit muokata hakemustasi \d{1,2}\.\d{1,2}\.\d{4} klo \d{2}:\d{2} asti\./
+      )
+    ).toBeVisible()
+
+    // The notification is a modal dialog: focus is moved into it, keyboard
+    // navigation stays inside it and the application behind it is inert
+    const editTimeDialog = sessionPage.getByRole('dialog', {
+      name: 'Hakemuksen muokkaaminen',
+    })
+    await expect(editTimeDialog).toBeVisible()
+    await expect(editTimeDialog).toHaveAccessibleDescription(
+      /Voit muokata hakemustasi/
+    )
+    const closeButton = editTimeDialog.getByRole('button', { name: 'Sulje' })
+    const okButton = editTimeDialog.getByRole('button', { name: 'Selvä' })
+    await expect(
+      editTimeDialog.getByRole('heading', { name: 'Hakemuksen muokkaaminen' })
+    ).toBeFocused()
+    await sessionPage.keyboard.press('Tab')
+    await expect(closeButton).toBeFocused()
+    await sessionPage.keyboard.press('Tab')
+    await expect(okButton).toBeFocused()
+    await sessionPage.keyboard.press('Shift+Tab')
+    await expect(closeButton).toBeFocused()
+    expect(
+      await editTimeDialog.evaluate((dialog) => dialog.matches(':modal'))
+    ).toBe(true)
+    await sessionPage.keyboard.press('Escape')
+    await expect(editTimeDialog).toBeHidden()
+
+    // The notification is shown again on a new visit and closed with the button
+    await sessionPage.reload()
+    await sessionPage.getByRole('button', { name: 'Selvä' }).click()
+    await expect(editTimeDialog).toBeHidden()
+
+    // The logout menu opens below the name also when the page has been scrolled
+    const nameButton = sessionPage.getByRole('button', {
+      name: 'Vahvasti Tunnistautunut',
+    })
+    const logoutMenu = sessionPage.locator('#application-logout-menu')
+    await sessionPage.mouse.wheel(0, 1500)
+    await expect(nameButton).toHaveAttribute('aria-expanded', 'false')
+    await nameButton.click()
+    await expect(nameButton).toHaveAttribute('aria-expanded', 'true')
+    await expect(logoutMenu).toBeInViewport()
+    const nameBox = requireValue(
+      await nameButton.boundingBox(),
+      'Missing name button'
+    )
+    const menuBox = requireValue(
+      await logoutMenu.boundingBox(),
+      'Missing logout menu'
+    )
+    expect(Math.abs(menuBox.y - (nameBox.y + nameBox.height))).toBeLessThan(20)
+    await nameButton.click()
+    await expect(logoutMenu).toBeHidden()
+
+    // Logging out can be started with the keyboard, is confirmed in the same
+    // kind of dialog and can be cancelled
+    await nameButton.focus()
+    await sessionPage.keyboard.press('Enter')
+    await expect(logoutMenu).toBeVisible()
+    await sessionPage.keyboard.press('Tab')
+    await expect(
+      sessionPage.getByTestId('tunnistautuminen-button')
+    ).toBeFocused()
+    await sessionPage.keyboard.press('Enter')
+    const logoutDialog = sessionPage.getByRole('dialog', {
+      name: 'Haluatko kirjautua ulos?',
+    })
+    await expect(logoutDialog).toBeVisible()
+    await expect(
+      logoutDialog.getByRole('button', { name: 'Kirjaudu ulos' })
+    ).toBeVisible()
+    await logoutDialog.getByRole('button', { name: 'Peruuta' }).click()
+    await expect(logoutDialog).toBeHidden()
+
+    // The locked data of the session is shown already before saving
+    await expect(sessionPage.getByTestId('home-town-input')).toHaveValue(
+      'Helsinki'
+    )
+    await expect(sessionPage.getByTestId('home-town-input')).toBeDisabled()
+
+    await expect(sessionPage.getByTestId('phone-input')).toHaveValue(
+      '0401234567'
+    )
+    await fillField(
+      sessionPage,
+      sessionPage.getByTestId('phone-input'),
+      '0407654321'
+    )
+    const [editResponse] = await Promise.all([
+      waitForResponse(sessionPage, 'PUT', (url) =>
+        url.includes('/hakemus/api/oppija/application')
+      ),
+      getSubmitButton(sessionPage).click(),
+    ])
+    expect(editResponse.ok()).toBeTruthy()
+    const editedApplicationId =
+      await getApplicationIdFromSubmitResponse(editResponse)
+    const editedSecret = await getApplicationSecretById(
+      sessionPage,
+      editedApplicationId
+    )
+    const editedApplication = (await (
+      await sessionPage.request.get(
+        `/hakemus/api/application?secret=${editedSecret}`
+      )
+    ).json()) as { application: { answers: { key: string; value: unknown }[] } }
+    expect(
+      editedApplication.application.answers.find((a) => a.key === 'phone')
+        ?.value
+    ).toBe('0407654321')
+    expect(
+      editedApplication.application.answers.find((a) => a.key === 'home-town')
+        ?.value
+    ).toBe('091')
+
+    // Changes made in a tab opened before the latest save are not saved
+    const tabs = await browser.newContext()
+    await tabs.addCookies(await sessionPage.context().cookies())
+    const openForEditing = async () => {
+      const tab = await tabs.newPage()
+      await tab.goto(`/hakemus/auth/application/${applicationKey}`)
+      await tab.getByRole('button', { name: 'Selvä' }).click()
+      await expect(tab.getByTestId('phone-input')).toHaveValue('0407654321')
+      return tab
+    }
+    const staleTab = await openForEditing()
+    const latestTab = await openForEditing()
+    await fillField(
+      latestTab,
+      latestTab.getByTestId('phone-input'),
+      '0401111111'
+    )
+    const [latestResponse] = await Promise.all([
+      waitForResponse(latestTab, 'PUT', (url) =>
+        url.includes('/hakemus/api/oppija/application')
+      ),
+      getSubmitButton(latestTab).click(),
+    ])
+    expect(latestResponse.ok()).toBeTruthy()
+    await fillField(staleTab, staleTab.getByTestId('phone-input'), '0402222222')
+    const [staleResponse] = await Promise.all([
+      waitForResponse(staleTab, 'PUT', (url) =>
+        url.includes('/hakemus/api/oppija/application')
+      ),
+      getSubmitButton(staleTab).click(),
+    ])
+    expect(staleResponse.status()).toBe(400)
+    await expect(
+      staleTab.getByText(
+        'Muutoksia ei tallennettu, koska hakemusta on muokattu sen avaamisen jälkeen',
+        { exact: false }
+      )
+    ).toBeVisible()
+
+    // A session expiry warning closes the notification modal, which would
+    // otherwise leave the warning unusable behind the modal dialog
+    const expiringTab = await tabs.newPage()
+    await expiringTab.clock.install()
+    await expiringTab.route('**/hakemus/auth/session', async (route) => {
+      const response = await route.fetch()
+      const session = (await response.json()) as Record<string, unknown>
+      await route.fulfill({
+        response,
+        json: { ...session, 'seconds-left': 605 },
+      })
+    })
+    // The application is shown in the language it was sent in, and the page
+    // language follows it, although the link asks for Swedish
+    await expiringTab.goto(
+      `/hakemus/auth/application/${applicationKey}?lang=sv`
+    )
+    await expect(expiringTab.locator('html')).toHaveAttribute('lang', 'fi')
+    const expiringTabDialog = expiringTab.getByRole('dialog', {
+      name: 'Hakemuksen muokkaaminen',
+    })
+    await expect(expiringTabDialog).toBeVisible()
+    // The application key is in the path, so it is not added as a parameter
+    expect(new URL(expiringTab.url()).searchParams.has('application-key')).toBe(
+      false
+    )
+    await expiringTab.clock.fastForward('00:10')
+    await expect(
+      expiringTab.getByRole('heading', { name: 'Istuntosi on vanhentumassa' })
+    ).toBeVisible()
+    await expect(expiringTabDialog).toBeHidden()
+    await expiringTab
+      .getByRole('button', { name: 'Jatka palvelun käyttöä' })
+      .click()
+    await tabs.close()
+
+    // Without a session the applicant is sent to log in
+    await sessionPage.context().clearCookies()
+    const redirect = await sessionPage.request.get(
+      `/hakemus/auth/application/${applicationKey}`,
+      { maxRedirects: 0 }
+    )
+    expect(redirect.status()).toBe(302)
+    expect(redirect.headers()['location']).toContain('/hakemus/auth/oppija')
+
+    await sessionPage.close()
   })
 
   // The session is polled every 5 minutes (oppija-session-polling-interval).
