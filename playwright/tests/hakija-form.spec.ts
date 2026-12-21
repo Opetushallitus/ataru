@@ -586,22 +586,25 @@ test('radioryhmän valinnan voi tyhjentää Tyhjennä valinta -painikkeella', as
   const firstRadio = radios.nth(0)
   const secondRadio = radios.nth(1)
   const clearButton = page.getByRole('button', {
-    name: 'Tyhjennä valinta: Lyhyen listan kysymys',
+    name: /^Tyhjennä valinta Lyhyen listan kysymys/,
   })
 
   await expect(firstRadio).not.toBeChecked()
   await expect(secondRadio).not.toBeChecked()
-  await expect(clearButton).toHaveCount(0)
+  await expect(clearButton).toBeHidden()
+  const radioGroupTopBefore = (await radioGroup.boundingBox())?.y
 
   await radioGroup.getByText('Toinen vaihtoehto', { exact: true }).click()
   await expect(secondRadio).toBeChecked()
   await expect(clearButton).toBeVisible()
   await expect(clearButton).toHaveText('Tyhjennä valinta')
+  // Painikkeen tila on varattu valmiiksi, joten vaihtoehdot eivät siirry.
+  expect((await radioGroup.boundingBox())?.y).toBe(radioGroupTopBefore)
 
   await clearButton.click()
   await expect(firstRadio).not.toBeChecked()
   await expect(secondRadio).not.toBeChecked()
-  await expect(clearButton).toHaveCount(0)
+  await expect(clearButton).toBeHidden()
   await expect(firstRadio).toBeFocused()
 
   await firstRadio.press('Space')
@@ -610,7 +613,14 @@ test('radioryhmän valinnan voi tyhjentää Tyhjennä valinta -painikkeella', as
   await clearButton.focus()
   await clearButton.press('Enter')
   await expect(firstRadio).not.toBeChecked()
-  await expect(clearButton).toHaveCount(0)
+  await expect(clearButton).toBeHidden()
+
+  await Promise.all([
+    waitForResponse(page, 'GET', (url) =>
+      url.includes(getLomakkeenHaunOsoite(lomakkeenAvain))
+    ),
+    page.reload(),
+  ])
 })
 
 test('ohjetekstin linkki avautuu uuteen ikkunaan', async () => {

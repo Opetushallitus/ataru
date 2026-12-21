@@ -464,9 +464,6 @@
    :clear-selection                             {:fi "Tyhjennä valinta"
                                                  :sv "Töm valet"
                                                  :en "Clear selection"}
-   :clear-selection-of                          {:fi "Tyhjennä valinta: %s"
-                                                 :sv "Töm valet: %s"
-                                                 :en "Clear selection: %s"}
    :read-less                                   {:fi "Sulje ohje"
                                                  :sv "Dölj anvisning"
                                                  :en "Hide instructions"}

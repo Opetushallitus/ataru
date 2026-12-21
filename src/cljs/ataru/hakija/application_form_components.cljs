@@ -780,36 +780,45 @@
                 (< 50 (count label))))
             (:options single-choice-field))))
 
-(defn- focus-first-enabled-radio [radiogroup-id]
+(defn- focus-radiogroup-after-clear
+  "Tyhjennyksen jälkeen painike piilotetaan, joten fokus siirretään ryhmän ensimmäiseen
+   valittavissa olevaan vaihtoehtoon. Jos yksikään ei ole valittavissa, fokus siirretään
+   itse ryhmään, ettei se putoa sivun alkuun."
+  [radiogroup-id]
   (r/after-render
-    #(when-let [radio (some-> (.getElementById js/document radiogroup-id)
-                              (.querySelector "input[type=radio]:not([disabled])"))]
-       (.focus radio))))
+    #(when-let [radiogroup (.getElementById js/document radiogroup-id)]
+       (.focus (or (.querySelector radiogroup "input[type=radio]:not([disabled])")
+                   radiogroup)))))
 
-(defn- single-choice-clear-selection-button [field-descriptor idx radiogroup-id]
+(defn- single-choice-clear-selection-button [field-descriptor idx radiogroup-id visible?]
   (let [lang      @(subscribe [:application/form-language])
-        languages @(subscribe [:application/default-languages])
-        label     (util/non-blank-val (:label field-descriptor) languages)]
+        button-id (str radiogroup-id "-clear")
+        text-id   (str button-id "-text")]
     [:button.application__form-single-choice-clear-button
-     {:type       "button"
-      :aria-label (if (string/blank? label)
-                    (tu/get-hakija-translation :clear-selection lang)
-                    (tu/get-hakija-translation :clear-selection-of lang label))
-      :on-click   (fn [_]
-                    (dispatch [:application/set-repeatable-application-field
-                               field-descriptor
-                               idx
-                               nil
-                               nil])
-                    (focus-first-enabled-radio radiogroup-id))}
+     {:id              button-id
+      :type            "button"
+      :class           (when-not visible? "application__form-single-choice-clear-button--hidden")
+      :disabled        (not visible?)
+      ;; Nimi muodostetaan painikkeen tekstistä ja kysymyksen näkyvästä otsikosta,
+      ;; jolloin se on yksilöllinen myös hakukohteittain toistetuissa kysymyksissä
+      ;; ja kysymysryhmän riveillä.
+      :aria-labelledby (str text-id " " (generic-label-component/id-for-label field-descriptor idx))
+      :on-click        (fn [_]
+                         (dispatch [:application/set-repeatable-application-field
+                                    field-descriptor
+                                    idx
+                                    nil
+                                    nil])
+                         (focus-radiogroup-after-clear radiogroup-id))}
      [:i.zmdi.zmdi-close {:aria-hidden true}]
-     (tu/get-hakija-translation :clear-selection lang)]))
+     [:span {:id text-id} (tu/get-hakija-translation :clear-selection lang)]]))
 
 (defn single-choice-button [field-descriptor _]
   (let [button-id               (answer-key field-descriptor)
         languages               (subscribe [:application/default-languages])
         verifying?              (subscribe [:application/fetching-selection-limits? button-id])
         cannot-edit?            (subscribe [:application/cannot-edit? (keyword (:id field-descriptor))])
+        selection-uncertain?    (subscribe [:application/selection-over-network-uncertain?])
         use-multi-choice-style? (use-multi-choice-style? field-descriptor @languages)]
     (fn [field-descriptor idx]
       (let [answer    @(subscribe [:application/answer button-id idx nil])
@@ -819,13 +828,18 @@
                        (-> field-descriptor :params :info-text :label) @languages)
             info-text-id (str (application-field/form-field-id field-descriptor idx) "-info")
             radiogroup-id (str (application-field/form-field-id field-descriptor idx) "-radiogroup")
+            ;; Vaihtoehto näytetään valittuna vasta, kun valintarajoituksen tarkistus on
+            ;; valmis ja sen tulos varma. Painike näytetään samoin ehdoin, jottei valintaa
+            ;; voi tyhjentää kesken palvelimen tarkistuksen.
             show-clear-button? (and (not (string/blank? (:value answer)))
-                                    (not @cannot-edit?))]
+                                    (not @verifying?)
+                                    (not (and (-> field-descriptor :params :selection-group-id)
+                                              @selection-uncertain?)))]
         [:div.application__form-field.application__form-single-choice-button-container
          [:div.application__form-single-choice-label-row
           [generic-label-component/generic-label field-descriptor idx]
-          (when show-clear-button?
-            [single-choice-clear-selection-button field-descriptor idx radiogroup-id])]
+          (when-not @cannot-edit?
+            [single-choice-clear-selection-button field-descriptor idx radiogroup-id show-clear-button?])]
          (when (belongs-to-hakukohde-or-ryhma? field-descriptor)
            [hakukohde-names-component/question-hakukohde-names field-descriptor])
          (when info-text
@@ -834,6 +848,7 @@
             [info-text-component/info-text field-descriptor]])
          [:div.application__form-single-choice-button-outer-container
           {:id              radiogroup-id
+           :tab-index       -1
            :aria-labelledby (generic-label-component/id-for-label field-descriptor idx)
            :aria-describedby (when info-text info-text-id)
            :aria-invalid    (not (:valid answer))
