@@ -197,8 +197,8 @@
   "Lisätyn liitteen rivi. Hakija voi esikatsella ja ladata liitteen ennen hakemuksen
    lähettämistä sekä poistaa sen. Muokkaustilassa kyseisellä muokkauskerralla lisätyillä
    liitteillä on selaimen muistissa oleva kopio. Aiemmin tallennetut liitteet voi
-   esikatsella ja ladata vain vahvasti tunnistautuneen hakijan istunnolla, jolloin
-   tiedosto haetaan painettaessa. Poistoa vahvistettaessa rivin muut toiminnot
+   esikatsella ja ladata vain vahvasti tai eIDAS-tunnistautuneen hakijan istunnolla,
+   jolloin tiedosto haetaan painettaessa. Poistoa vahvistettaessa rivin muut toiminnot
    piilotetaan."
   [_ _ _ _ _]
   (let [confirm?        (r/atom false)

@@ -90,24 +90,35 @@
 (defn- release-saved-attachments-on-pagehide []
   (re-frame/dispatch-sync [:application/release-saved-attachment-object-urls]))
 
+(def ^:private saved-attachment-fetch-timeout-ms
+  ; Riittää isonkin liitteen hakuun hitaalla yhteydellä, mutta jumiutunut haku ei jätä
+  ; painikkeita pois käytöstä ja tyhjää esikatseluvälilehteä auki.
+  120000)
+
 (re-frame/reg-fx
   :fetch-saved-attachment-object-url
   ; Haetun tiedoston kopio vapautetaan, kun hakija poistuu sivulta. Selain vapauttaisi sen
   ; muutenkin, mutta takaisin palattaessa selaimen välimuistista palautettu sivu pitäisi
-  ; kopion elossa. Sama funktio lisätään kuuntelijaksi vain kerran.
+  ; kopion elossa. Sama funktio lisätään kuuntelijaksi vain kerran. Haku keskeytetään, jos se
+  ; ei valmistu aikarajassa, ja käsitellään kuten epäonnistunut haku.
   (fn [{:keys [url on-created on-failure]}]
     (.addEventListener js/window "pagehide" release-saved-attachments-on-pagehide)
-    (-> (js/fetch url #js {:credentials "omit" :cache "no-store"})
-        (.then (fn [response]
-                 (if (.-ok response)
-                   (.blob response)
-                   (throw (js/Error. (str "Attachment fetch failed with status " (.-status response)))))))
-        (.then (fn [blob]
-                 (create-object-url-with-detected-type
-                   blob
-                   (fn [object-url previewable?]
-                     (re-frame/dispatch (conj on-created object-url previewable?))))))
-        (.catch (fn [_] (re-frame/dispatch on-failure))))))
+    (let [controller (js/AbortController.)
+          timeout    (js/setTimeout #(.abort controller) saved-attachment-fetch-timeout-ms)]
+      (-> (js/fetch url #js {:credentials "omit" :cache "no-store" :signal (.-signal controller)})
+          (.then (fn [response]
+                   (if (.-ok response)
+                     (.blob response)
+                     (throw (js/Error. (str "Attachment fetch failed with status " (.-status response)))))))
+          (.then (fn [blob]
+                   (js/clearTimeout timeout)
+                   (create-object-url-with-detected-type
+                     blob
+                     (fn [object-url previewable?]
+                       (re-frame/dispatch (conj on-created object-url previewable?))))))
+          (.catch (fn [_]
+                    (js/clearTimeout timeout)
+                    (re-frame/dispatch on-failure)))))))
 
 (defn- start-download [object-url filename]
   (let [link (.createElement js/document "a")]
