@@ -1019,7 +1019,8 @@ textarea.application__form-text-area__size-large {
     box-shadow: none;
   }
   &__confirm {
-    background-color: @sg-color-red;
+    // Tummennettu, jotta valkoisen tekstin kontrasti on vähintään 4,5:1 (4,85:1).
+    background-color: darken(@sg-color-red, 10%);
     color: white;
     &:hover {
       background-color: darken(@sg-color-red, 20%);

@@ -506,11 +506,20 @@ test.describe('Hakijan hakemuksen muokkaus', () => {
       'Missing attachment link'
     )
 
+    // Ruudunlukija kertoo, että liite on lisätty
+    await expect(page.locator('.visually-hidden[role="status"]')).toContainText(
+      'Liite lisätty: liite.pdf'
+    )
+
     await removeButton(page).click()
     const cancel = page.getByRole('button', { name: 'Älä poista' })
-    await expect(cancel).toBeFocused()
+    const confirm = page.getByRole('button', { name: 'Vahvista poisto' })
+    await expect(confirm).toBeFocused()
+    // Valkoisen tekstin kontrasti taustaa vasten on vähintään 4,5:1
+    await page.mouse.move(0, 0)
+    await expect(confirm).toHaveCSS('background-color', 'rgb(221, 34, 34)')
     // Hiirellä avattaessa fokusrengasta ei näytetä
-    await expect(cancel).toHaveCSS('box-shadow', 'none')
+    await expect(confirm).toHaveCSS('box-shadow', 'none')
     await expect(previewLink(page)).toHaveCount(0)
     await expect(downloadLink(page)).toHaveCount(0)
     await expect(removeButton(page)).toHaveCount(0)
@@ -521,13 +530,15 @@ test.describe('Hakijan hakemuksen muokkaus', () => {
 
     // Näppäimistöllä avattaessa fokusrengas näytetään
     await page.keyboard.press('Enter')
+    await expect(confirm).toBeFocused()
+    await expect(confirm).not.toHaveCSS('box-shadow', 'none')
+    await page.keyboard.press('Shift+Tab')
     await expect(cancel).toBeFocused()
-    await expect(cancel).not.toHaveCSS('box-shadow', 'none')
     await page.keyboard.press('Enter')
     await expect(removeButton(page)).toBeFocused()
 
     await removeButton(page).click()
-    await page.getByRole('button', { name: 'Vahvista poisto' }).click()
+    await confirm.click()
     await expect(page.getByText('liite.pdf')).toHaveCount(0)
     // Poistetun liitteen osoite vapautetaan selaimen muistista
     await expect(fetchBlob(page, href)).rejects.toThrow()

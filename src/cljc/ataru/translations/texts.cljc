@@ -149,6 +149,9 @@
    :attachment-action-remove                    {:fi "Poista liite"
                                                  :sv "Ta bort bilagan"
                                                  :en "Remove attachment"}
+   :attachment-added                            {:fi "Liite lisätty:"
+                                                 :sv "Bilagan har lagts till:"
+                                                 :en "Attachment added:"}
    :attachment-downloaded-title                 {:fi "Liite ladattiin onnistuneesti"
                                                  :sv "Bilagan har laddats ner"
                                                  :en "Attachment downloaded"}

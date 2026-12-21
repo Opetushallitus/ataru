@@ -207,13 +207,14 @@
             [:div.application__form-attachment-remove-button-container
              [:button.application__form-attachment-remove-button
               {:type     "button"
-               :ref      focus-on-mount
                :on-click (fn [_]
                            (reset! focus-remove? true)
                            (reset! confirm? false))}
               (tu/get-hakija-translation :cancel-remove lang)]
+             ; Fokus siirtyy vahvistukseen, jotta näppäimistön käyttäjä voi jatkaa poistoa suoraan.
              [:button.application__form-attachment-remove-button.application__form-attachment-remove-button__confirm
               {:type     "button"
+               :ref      focus-on-mount
                :on-click (fn [_]
                            (reset! confirm? false)
                            (dispatch [:application/remove-attachment
@@ -318,12 +319,23 @@
       :deleting attachment-deleting-file)
     field-descriptor component-id question-group-idx attachment-idx]])
 
+(defn- attachment-added-announcements
+  "Ruudunlukijalle luettava ilmoitus, kun liite on lisätty. Jokainen valmis liite on alueella omana
+   rivinään, joten vain uusi rivi luetaan. Sivun avautuessa jo näkyviä liitteitä ei lueta."
+  [visible-attachments lang]
+  [:div.visually-hidden {:role "status" :aria-atomic "false"}
+   (doall (for [[_ {:keys [status value filename]}] visible-attachments
+                :when (= :ready status)]
+            ^{:key (str "attachment-added-" value)}
+            [:p (str (tu/get-hakija-translation :attachment-added lang) " " filename)]))])
+
 (defn attachment [{:keys [id] :as field-descriptor} question-group-idx]
   (let [languages              @(subscribe [:application/default-languages])
         text                   (util/non-blank-val (get-in field-descriptor [:params :info-text :value]) languages)
         attachments            @(subscribe [:application/attachments id question-group-idx])
         visible-attachments    @(subscribe [:application/visible-attachments id question-group-idx])
         attachment-count       (count attachments)
+        lang                   @(subscribe [:application/form-language])
         application-identifier @(subscribe [:application/application-identifier])
         extra-class            (when (:original-question field-descriptor)
                                  ".application__form-field--attachment-with-address")]
@@ -333,6 +345,7 @@
        [hakukohde-names-component/question-hakukohde-names field-descriptor :liitepyynto-for-hakukohde])
      (when-not (clojure.string/blank? text)
        [application-field/markdown-paragraph text (-> field-descriptor :params :info-text-collapse) application-identifier])
+     [attachment-added-announcements visible-attachments lang]
      (when (not-empty visible-attachments)
        [:ol.application__attachment-filename-list
         (doall (map (fn [[attachment-idx attachment]]
