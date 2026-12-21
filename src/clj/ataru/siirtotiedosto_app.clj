@@ -56,4 +56,6 @@
         (json-logging/log-operation log-metrics-operation)))
     (catch Throwable t
       ; Poikkeus ensimmäisenä argumenttina, jotta se tulkitaan virheeksi ja lokiriville tulee stack_trace.
-      (log/error t "Siirtotiedosto operation failed unexpectedly:" (.getMessage t)))))
+      (log/error t "Siirtotiedosto operation failed unexpectedly:" (.getMessage t))
+      ; Kaatunut ajo päättyy koodilla 1, kuten muissa ovara-eräajoissa.
+      (System/exit 1))))

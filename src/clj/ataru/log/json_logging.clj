@@ -20,7 +20,7 @@
       (.withZone ZoneOffset/UTC)))
 
 ; Stack tracen enimmäispituus merkkeinä. Fargate pilkkoo yli 16 kilotavun lokirivin useaksi
-; CloudWatch-tapahtumaksi, jolloin rivi ei ole enää JSONia eikä metriikkasuodatin tunnista virhettä.
+; CloudWatch-tapahtumaksi, jolloin rivi ei ole enää JSONia.
 (def ^:private max-stack-trace-length 12000)
 
 (def ^:private truncated-marker "... (stack trace katkaistu)")
