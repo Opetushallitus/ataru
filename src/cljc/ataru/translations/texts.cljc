@@ -1466,6 +1466,21 @@
    :close-form                                               {:fi "Sulje lomake"
                                                               :sv "Stänga blanketten"
                                                               :en "Close form"}
+   :lomaketyyppi-input                                       {:fi "Lomaketyyppi"
+                                                              :sv "Blankettyp"
+                                                              :en "Form type"}
+   :lomaketyyppi-opiskelijavalinta                           {:fi "Opiskelijavalinta"
+                                                              :sv "Studieintresse"
+                                                              :en "Student selection"}
+   :lomaketyyppi-tutu                                        {:fi "TUTU"
+                                                              :sv "TUTU"
+                                                              :en "TUTU"}
+   :lomaketyyppi-yki                                         {:fi "YKI"
+                                                              :sv "YKI"
+                                                              :en "YKI"}
+   :lomaketyyppi-muu                                         {:fi "Muu"
+                                                              :sv "Annan"
+                                                              :en "Other"}
    :submitted-content-search-placeholder                     {:fi "Hae kysymyksellä tai liitepyynnöllä..."
                                                               :sv "Sök enligt fråga eller begäran om bilaga..."
                                                               :en "EN: Hae kysymyksellä tai liitepyynnöllä..."}
@@ -3119,6 +3134,9 @@
    :subject               {:fi "Opetushallitus: Hakemuksesi on käsitelty"
                            :sv "Utbildningsstyrelsen: Din ansökan har behandlats"
                            :en "The Finnish National Agency for Education: Your application has been processed"}
+   :subject-ykiar         {:fi "Opetushallitus: YKI-arvioijahakemuksesi päätösmaksu on maksettavissa"
+                           :sv "Utbildningsstyrelsen:  Beslutsavgiften för din YKI-bedömaransökan kan nu betalas"
+                           :en "The Finnish National Agency for Education: The decision fee for your application can now be paid"}
    :reminder-subject-prefix {:fi "Muistutus"
                              :en "Reminder"
                              :sv "Påminnelse"}
