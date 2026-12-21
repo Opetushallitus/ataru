@@ -835,8 +835,9 @@
 
 (re-frame/reg-sub
   :application/saved-attachments-openable?
-  ; Aiemmin tallennetut liitteet voi avata vain vahvasti tunnistautuneen hakijan
-  ; istunnolla avatulta hakemukselta, ja vain kun istunto on voimassa.
+  ; Aiemmin tallennetut liitteet voi avata vain vahvasti tai eIDAS-tunnistautuneen
+  ; hakijan istunnolla avatulta hakemukselta, ja vain kun istunto on voimassa. Palvelin
+  ; tarkistaa omistajuuden samoin kuin hakemusta avattaessa.
   (fn [db _]
     (and (some? (get-in db [:application :oppija-edit-key]))
          (not (get-in db [:oppija-session :expired]))
