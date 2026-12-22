@@ -781,7 +781,7 @@
             (:options single-choice-field))))
 
 (defn- focus-radiogroup-after-clear
-  "Tyhjennyksen jälkeen painike piilotetaan, joten fokus siirretään ryhmän ensimmäiseen
+  "Tyhjennyksen jälkeen painike poistuu, joten fokus siirretään ryhmän ensimmäiseen
    valittavissa olevaan vaihtoehtoon. Jos yksikään ei ole valittavissa, fokus siirretään
    itse ryhmään, ettei se putoa sivun alkuun."
   [radiogroup-id]
@@ -790,15 +790,11 @@
        (.focus (or (.querySelector radiogroup "input[type=radio]:not([disabled])")
                    radiogroup)))))
 
-(defn- single-choice-clear-selection-button [field-descriptor idx radiogroup-id visible?]
-  (let [lang      @(subscribe [:application/form-language])
-        button-id (str radiogroup-id "-clear")
-        text-id   (str button-id "-text")]
+(defn- single-choice-clear-selection-button [field-descriptor idx radiogroup-id]
+  (let [lang    @(subscribe [:application/form-language])
+        text-id (str radiogroup-id "-clear-text")]
     [:button.application__form-single-choice-clear-button
-     {:id              button-id
-      :type            "button"
-      :class           (when-not visible? "application__form-single-choice-clear-button--hidden")
-      :disabled        (not visible?)
+     {:type            "button"
       ;; Nimi muodostetaan painikkeen tekstistä ja kysymyksen näkyvästä otsikosta,
       ;; jolloin se on yksilöllinen myös hakukohteittain toistetuissa kysymyksissä
       ;; ja kysymysryhmän riveillä.
@@ -832,14 +828,15 @@
             ;; valmis ja sen tulos varma. Painike näytetään samoin ehdoin, jottei valintaa
             ;; voi tyhjentää kesken palvelimen tarkistuksen.
             show-clear-button? (and (not (string/blank? (:value answer)))
+                                    (not @cannot-edit?)
                                     (not @verifying?)
                                     (not (and (-> field-descriptor :params :selection-group-id)
                                               @selection-uncertain?)))]
         [:div.application__form-field.application__form-single-choice-button-container
          [:div.application__form-single-choice-label-row
           [generic-label-component/generic-label field-descriptor idx]
-          (when-not @cannot-edit?
-            [single-choice-clear-selection-button field-descriptor idx radiogroup-id show-clear-button?])]
+          (when show-clear-button?
+            [single-choice-clear-selection-button field-descriptor idx radiogroup-id])]
          (when (belongs-to-hakukohde-or-ryhma? field-descriptor)
            [hakukohde-names-component/question-hakukohde-names field-descriptor])
          (when info-text
