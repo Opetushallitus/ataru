@@ -510,7 +510,7 @@
    eikä Sveitsin kansalaisuutta. Yksilöidyn hakijan kansalaisuudet luetaan oppijanumerorekisteristä, muiden
    hakemukselta. Hakemus, jonka hakijan kansalaisuutta ei löydy kummastakaan, otetaan mukaan."
   [koodisto-cache persons applications]
-  (let [exempt-country-codes         (into (kk-application-payment/eta-equivalent-country-codes koodisto-cache)
+  (let [exempt-country-codes         (into (kk-application-payment/eta-equivalent-country-codes koodisto-cache {})
                                            koodisto-codes/finland-equivalent-country-codes)
         nationalities-by-application (application-store/get-nationalities-for-applications (map :id applications))
         nationalities                (fn [application]
@@ -544,7 +544,8 @@
                                         (populate-applications-with-person-data
                                           persons
                                           (cond->> authorized-applications
-                                                   (application-filtering/only-payment-obligated? (:filters states-and-filters))
+                                                   (and (seq authorized-applications)
+                                                        (application-filtering/only-payment-obligated? (:filters states-and-filters)))
                                                    (filter-payment-obligated-by-nationality koodisto-cache persons)))
                                         states-and-filters))
                                     (let [applications (application-filtering/filter-applications authorized-applications states-and-filters)]

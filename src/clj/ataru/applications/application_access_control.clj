@@ -103,8 +103,8 @@
     (if (and
           (some? opinto-ohjaaja-authorized-organization-oids)
           (not= (count applications) (count authorized-applications)))
-      (let [authorized-application-oid? (set (map :oid authorized-applications))
-            unauthorized-applications   (remove (comp authorized-application-oid? :oid) applications)]
+      (let [authorized-application-key? (set (map :key authorized-applications))
+            unauthorized-applications   (remove (comp authorized-application-key? :key) applications)]
         (filter-applications-by-lahtokoulu suoritus-service opinto-ohjaaja-authorized-organization-oids unauthorized-applications))
       [])))
 

@@ -325,6 +325,17 @@
           (it "should throw an exception when trying to set maksut secret for nonexisting payment"
               (should-throw (payment/set-maksut-secret "1.2.3.4.5.1234" "1234ABCD5678EFGH"))))
 
+(describe "is-eta-equivalent-citizen?"
+          (tags :unit :kk-application-payment)
+
+          (it "names the person in the error when ETA country codes are not available"
+              (with-redefs [koodisto/get-koodisto-options (constantly [])]
+                (should= {:person-oid "1.2.3.4.5.303"}
+                         (try
+                           (#'payment/is-eta-equivalent-citizen? nil {:oidHenkilo "1.2.3.4.5.303"})
+                           (catch clojure.lang.ExceptionInfo e
+                             (ex-data e)))))))
+
 (describe "update-payment-status"
           (tags :unit :kk-application-payment)
 
