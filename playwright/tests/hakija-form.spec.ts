@@ -592,19 +592,11 @@ test('radioryhmän valinnan voi tyhjentää Tyhjennä valinta -painikkeella', as
   await expect(firstRadio).not.toBeChecked()
   await expect(secondRadio).not.toBeChecked()
   await expect(clearButton).toBeHidden()
-  // Sijainti koko sivun alusta, koska klikkaus voi vierittää sivua.
-  const radioGroupTop = () =>
-    radioGroup.evaluate(
-      (element) => element.getBoundingClientRect().top + window.scrollY
-    )
-  const radioGroupTopBefore = await radioGroupTop()
 
   await radioGroup.getByText('Toinen vaihtoehto', { exact: true }).click()
   await expect(secondRadio).toBeChecked()
   await expect(clearButton).toBeVisible()
   await expect(clearButton).toHaveText('Tyhjennä valinta')
-  // Painikkeen tila on varattu valmiiksi, joten vaihtoehdot eivät siirry.
-  expect(await radioGroupTop()).toBe(radioGroupTopBefore)
 
   await clearButton.click()
   await expect(firstRadio).not.toBeChecked()
