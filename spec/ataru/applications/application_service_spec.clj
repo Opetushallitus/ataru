@@ -5,7 +5,7 @@
             [ataru.applications.application-store :as application-store]
             [ataru.kk-application-payment.fixtures :as payment-fixtures]
             [ataru.koodisto.koodisto :as koodisto]
-            [speclj.core :refer [describe tags it should== should=]]
+            [speclj.core :refer [describe tags it should== should= should-throw]]
   )
 )
 
@@ -200,3 +200,24 @@
                               (person-service/->FakePersonService)
                               (distinct (keep :person-oid applications)))
                             applications)))))))
+
+(describe "Hakemuslistan lukuvuosimaksusuodatin, kun ETA-maiden koodeja ei saada koodistosta"
+  (tags :unit)
+
+  (let [hae-lista (fn [applications]
+                    (with-redefs [koodisto/get-koodisto-options                       (constantly [])
+                                  application-store/get-application-heading-list      (constantly applications)
+                                  application-store/get-nationalities-for-applications (constantly {})
+                                  aac/filter-authorized-by-session                    (fn [_ _ _ _ applications] applications)]
+                      (-> (#'application-service/get-application-list-by-query
+                            nil (person-service/->FakePersonService) nil nil nil nil {} {}
+                            {:filters {:only-payment-obligated {:obligated true}}})
+                          :filtered-applications
+                          doall)))]
+    (describe "tyhjä ja ei-tyhjä lista"
+      (it "palauttaa tyhjän listan, kun suodatettavia hakemuksia ei ole"
+        (should= [] (hae-lista [])))
+
+      (it "epäonnistuu eikä näytä virheellisesti rajattua listaa, kun suodatettavia hakemuksia on"
+        (should-throw clojure.lang.ExceptionInfo "Could not fetch country codes for ETA area"
+          (hae-lista [{:id 1 :key "1" :person-oid "1.2.3.4.5.303"}]))))))

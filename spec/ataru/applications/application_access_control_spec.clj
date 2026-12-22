@@ -144,6 +144,21 @@
       (should= 1 (count result))
       (should-contain "application-1-oid" (map :key result))))
 
+  (it "looks up lahtokoulut only for applications the user is not otherwise authorized to see"
+    (let [session           (session-with-rights
+                              :opinto-ohjaaja [organization-oid-1]
+                              :view-applications [organization-oid-3])
+          applications      [{:organization-oid organization-oid-3 :key "application-1-oid" :person-oid "opiskelija-2-oid" :hakukohde []}
+                             {:key "application-2-oid" :person-oid "opiskelija-1-oid" :hakukohde []}]
+          looked-up         (atom [])
+          hae-lahtokoulut   suoritus-service/hakemuksen-lahtokoulut]
+      (with-redefs [suoritus-service/hakemuksen-lahtokoulut (fn [service application]
+                                                              (swap! looked-up conj (:key application))
+                                                              (hae-lahtokoulut service application))]
+        (let [result (doall (aac/filter-authorized-by-session organization-service tarjonta-service suoritus-service session applications))]
+          (should= ["application-1-oid" "application-2-oid"] (map :key result))
+          (should= ["application-2-oid"] @looked-up)))))
+
   (it "returns application if user has opinto-ohjaaja authorization to lahtokoulu and period matches in jatkuva-haku"
     (let [session      (session-with-rights :opinto-ohjaaja [organization-oid-1])
           applications [{:created-time (coerce/from-string "2024-02-20T00:00:00.000Z") :key "application-1-oid" :person-oid "opiskelija-1-oid" :haku "jatkuva-haku"}

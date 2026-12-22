@@ -856,8 +856,11 @@
                                [(with-nationalities [["784"]])
                                 (with-nationalities [["784"] ["246"]])
                                 (with-nationalities [[""]])])]
-      (should= {id-1 #{"784"} id-2 #{"784" "246"}}
-               (store/get-nationalities-for-applications [id-1 id-2 id-3]))))
+      (try
+        (should= {id-1 #{"784"} id-2 #{"784" "246"}}
+                 (store/get-nationalities-for-applications [id-1 id-2 id-3]))
+        (finally
+          (run! delete-application! [id-1 id-2 id-3])))))
 
   (it "returns an empty map when there are no applications"
     (should= {} (store/get-nationalities-for-applications []))))
