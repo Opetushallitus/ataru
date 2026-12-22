@@ -65,7 +65,9 @@
                        {:key (str "separator-" (name language))}
                        " | "]
                       [:span {:key (name language)}
-                       [:a {:href @(subscribe [:application/language-version-link language])}
+                       [:a {:href      @(subscribe [:application/language-version-link language])
+                            :lang      (name language)
+                            :href-lang (name language)}
                         (get language-names language)]]])
                    languages)))])]
      (when closed?
@@ -564,6 +566,7 @@
             [:div.application__notification-overlay
              [:div.application__notification-container
              {:role "alertdialog"
+              :lang @demo-lang
               :aria-modal "true"
               :aria-live "polite"
               :aria-labelledby "demo-notification-title demo-notification-p"}
@@ -582,6 +585,7 @@
             [:div.application__notification-overlay
              [:div.application__notification-container
              {:role "alertdialog"
+              :lang @demo-lang
               :aria-modal "true"
               :aria-live "polite"}
               [:h1.application__notification-title
@@ -591,8 +595,20 @@
                 (translations/get-hakija-translation :demo-closed-link (keyword @demo-lang))]
                text2]]]))))))
 
+(defn- document-language
+  "Pitää sivun pääkielen (html-elementin lang-attribuutin) samana kuin
+  lomakkeen valittu kieli. Palvelin asettaa kielen pelkästä lang-parametrista,
+  mutta lomakkeen kieli valitaan vasta lomakkeen latauduttua (esim. vain
+  ruotsinkielinen lomake tai hakemuksen muokkaus ilman lang-parametria).
+  Ennen lomakkeen latautumista palvelimen asettama kieli jätetään ennalleen."
+  []
+  (when-let [lang @(subscribe [:application/selected-language])]
+    (set! (.. js/document -documentElement -lang) (name lang)))
+  nil)
+
 (defn form-view []
   [:div
+   [document-language]
    [banner]
    [error-display]
    [application-contents]
