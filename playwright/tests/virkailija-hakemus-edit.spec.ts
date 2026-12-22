@@ -332,8 +332,10 @@ test.describe('Virkailijan hakemuksen muokkaus', () => {
   })
 
   test('ei tarjoa selaimen automaattitäyttöä henkilötietokenttiin', async () => {
-    const secret = requireVirkailijaSecret(virkailijaSecret)
-    await page.goto(`/hakemus?virkailija-secret=${secret}`)
+    await avaaHakemusVirkailijanIstunnolla(
+      page,
+      requireValue(hakemuksenAvain, 'Missing application key')
+    )
     for (const testId of [
       'first-name-input',
       'last-name-input',
