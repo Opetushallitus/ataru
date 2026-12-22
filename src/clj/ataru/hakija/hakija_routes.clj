@@ -6,7 +6,6 @@
             [ataru.forms.form-store :as form-store]
             [ataru.hakija.hakija-form-service :as form-service]
             [ataru.hakija.hakija-application-service :as hakija-application-service]
-            [ataru.files.file-store :as file-store]
             [ataru.koodisto.koodisto :as koodisto]
             [ataru.schema.form-schema :as ataru-schema]
             [ataru.schema.koski-tutkinnot-schema :as koski-schema]
@@ -38,6 +37,7 @@
                                       register-test-hakukohde! unregister-test-hakukohde!]]
             [ataru.hakija.resumable-file-transfer :as resumable-file]
             [ataru.hakija.signed-direct-upload :as signed-upload]
+            [ataru.temp-file-storage.temp-file-store :as temp-file-store]
             [taoensso.timbre :as log]
             [ataru.middleware.filename-normalizer-middleware :as normalizer]
             [ataru.util.http-util :as http]
@@ -909,33 +909,46 @@
             :complete (response/created "" {:stored-file stored-file})
             :bad-request (response/bad-request {})
             :liiteri-error (response/internal-server-error {}))))
-      (api/GET "/:key" [:as request]
-        :summary "Download a file"
+      (api/GET "/:key/signed-download" [:as request]
+        :summary "Short-lived signed URL for downloading an attachment of the logged in oppija's application"
         :path-params [key :- s/Str]
-        :query-params [{secret :- s/Str nil}
-                       {virkailija-secret :- s/Str nil}
-                       {application-key :- s/Str nil}]
-        (if (and (fc/feature-enabled? :attachment-download-allowed)
-                 (if (or (not-blank? secret) (not-blank? virkailija-secret))
-                   (hakija-application-service/can-access-attachment?
-                     secret virkailija-secret key)
-                   (and (hakeminen-tunnistautuneena-enabled?)
-                        (hakija-application-service/can-access-attachment-by-oppija-session?
-                          person-service (read-oppija-session request) application-key key))))
-          (if-let [file (file-store/get-file liiteri-cas-client key)]
-            (-> (:body file)
-                response/ok
-                (response/header "Content-Disposition"
-                                 (:content-disposition file)))
-            (response/not-found {}))
-          (response/unauthorized {})))
-      (api/DELETE "/:key" []
-        :summary "Delete a file"
-        :path-params [key :- s/Str]
-        :return {:key s/Str}
-        (if-let [resp (file-store/delete-file liiteri-cas-client key)]
-          (response/ok resp)
-          (response/bad-request {:failures (str "Failed to delete file with key " key)}))))
+        :query-params [application-key :- s/Str]
+        :return {:url s/Str}
+        (let [oppija-session (read-oppija-session request)]
+          (cond (not (hakeminen-tunnistautuneena-enabled?))
+                (response/not-found {:error "Not found"})
+
+                (not (:logged-in oppija-session))
+                (response/unauthorized {:code :oppija-session-not-found})
+
+                :else
+                (case (oppija-application-access person-service audit-logger oppija-session application-key)
+                  :denied
+                  (response/not-found {:error "No attachment found"})
+
+                  :unavailable
+                  (response/service-unavailable {:error "Service unavailable"})
+
+                  :allowed
+                  (if-let [metadata (try
+                                      (hakija-application-service/downloadable-attachment-metadata
+                                        liiteri-cas-client application-key key)
+                                      (catch Exception e
+                                        (log/error e "Could not get attachment metadata from Liiteri" key)
+                                        ::unavailable))]
+                    (if (= ::unavailable metadata)
+                      (response/service-unavailable {:error "Service unavailable"})
+                      (do (audit-log/log audit-logger
+                                         {:new       {:attachmentKey key}
+                                          :operation audit-log/operation-read
+                                          :session   (:session request)
+                                          :id        {:applicationOid application-key}
+                                          :oid       (get-in oppija-session [:data :person-oid])})
+                          (response/ok {:url (temp-file-store/signed-download-url temp-file-store
+                                                                                  key
+                                                                                  (:content-type metadata)
+                                                                                  (:content-disposition metadata))})))
+                    (response/not-found {:error "No attachment found"})))))))
     (api/POST "/client-error" []
       :summary "Log client-side errors to server log"
       :body [error-details client-error/ClientError]

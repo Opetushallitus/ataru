@@ -834,17 +834,14 @@
     (not-empty (mapcat keys (vals (:attachments-uploading db))))))
 
 (re-frame/reg-sub
-  :application/attachment-download-link
-  (fn [db [_ attachment-key]]
-    (let [secret            (get-in db [:application :secret])
-          virkailija-secret (get-in db [:application :virkailija-secret])
-          oppija-edit-key   (get-in db [:application :oppija-edit-key])]
-      (cond (some? secret)
-            (str "/hakemus/api/files/" attachment-key "?secret=" secret)
-            (some? oppija-edit-key)
-            (str "/hakemus/api/files/" attachment-key "?application-key=" oppija-edit-key)
-            (some? virkailija-secret)
-            (str "/hakemus/api/files/" attachment-key "?virkailija-secret=" virkailija-secret)))))
+  :application/saved-attachments-openable?
+  ; Aiemmin tallennetut liitteet voi avata vain vahvasti tai eIDAS-tunnistautuneen
+  ; hakijan istunnolla avatulta hakemukselta, ja vain kun istunto on voimassa. Palvelin
+  ; tarkistaa omistajuuden samoin kuin hakemusta avattaessa.
+  (fn [db _]
+    (and (some? (get-in db [:application :oppija-edit-key]))
+         (not (get-in db [:oppija-session :expired]))
+         (not= :submitted (get-in db [:application :submit-status])))))
 
 (re-frame/reg-sub
   :application/virkailija-secret

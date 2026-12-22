@@ -27,6 +27,7 @@
             [ataru.cas-oppija.cas-oppija-session-store :as oss]
             [ataru.feature-config :as fc]
             [ataru.test-utils :as test-utils]
+            [ataru.temp-file-storage.temp-file-store :as temp-file-store]
             [ataru.virkailija.authentication.virkailija-session-handoff :as handoff]
             [ataru.virkailija.authentication.virkailija-session-handoff-spec :as handoff-spec]
             [ataru.person-service.person-service :as person-service]
@@ -1211,22 +1212,87 @@
     (should= 200 (:status (handler (oppija-request :get (str "/hakemus/api/oppija/application/" @oppija-application-key) "oppija-eidas"))))
     (should= 404 (:status (handler (oppija-request :get (str "/hakemus/api/oppija/application/" @oppija-application-key) "oppija-eidas-other")))))
 
-  (it "downloads an attachment of the application with the session when downloads are allowed"
-    (let [feature-enabled? fc/feature-enabled?]
-      (with-redefs [fc/feature-enabled?                                    (fn [feature] (or (= :attachment-download-allowed feature)
-                                                                                             (feature-enabled? feature)))
-                    store/get-latest-application-by-key-for-edit           (constantly {:answers [{:key       "liite"
-                                                                                                    :fieldType "attachment"
-                                                                                                    :value     ["attachment-1"]}]})
-                    file-store/get-file                                    (fn [_ _] {:body                "content"
-                                                                                       :content-disposition "attachment; filename=liite.txt"})]
-        (should= 200 (:status (handler (oppija-request :get (str "/hakemus/api/files/attachment-1?application-key=" @oppija-application-key) "oppija-owner"))))
-        (should= 401 (:status (handler (oppija-request :get (str "/hakemus/api/files/attachment-2?application-key=" @oppija-application-key) "oppija-owner"))))
-        (should= 401 (:status (handler (oppija-request :get (str "/hakemus/api/files/attachment-1?application-key=" @oppija-application-key) "oppija-other")))))))
+  (it "returns a signed download url for an attachment of the application with the session"
+    (reset! audit-entries [])
+    (with-redefs [store/get-latest-application-by-key-for-edit (constantly {:answers [{:key       "liite"
+                                                                                       :fieldType "attachment"
+                                                                                       :value     ["attachment-1"]}]})
+                  file-store/get-metadata                      (fn [_ keys]
+                                                                 [{:key                 (first keys)
+                                                                   :content-type        "application/pdf"
+                                                                   :content-disposition "attachment; filename=\"liite.pdf\""
+                                                                   :virus-scan-status   "done"
+                                                                   :deleted             nil}])
+                  temp-file-store/signed-download-url          (fn [_ key content-type content-disposition]
+                                                                 (str "https://s3.example/" key "?type=" content-type
+                                                                      "&disposition=" content-disposition))]
+      (let [resp (parse-body (handler (oppija-request :get (str "/hakemus/api/files/attachment-1/signed-download?application-key="
+                                                                @oppija-application-key)
+                                                      "oppija-owner")))]
+        (should= 200 (:status resp))
+        (should= "https://s3.example/attachment-1?type=application/pdf&disposition=attachment; filename=\"liite.pdf\""
+                 (get-in resp [:body :url]))
+        (should (some #(and (= "1.2.3.4.5.6" (get-in % [:user :oid]))
+                            (= @oppija-application-key (get-in % [:target :applicationOid]))
+                            (str/includes? (pr-str (:changes %)) "attachment-1"))
+                      (test-utils/audit-entries-for audit-entries "luku"))))))
 
-  (it "does not allow downloading attachments when downloads are not allowed"
-    (let [resp (handler (oppija-request :get (str "/hakemus/api/files/some-key?application-key=" @oppija-application-key) "oppija-owner"))]
-      (should= 401 (:status resp)))))
+  (it "does not return a signed download url for an attachment that is not in the latest version of the application"
+    (with-redefs [store/get-latest-application-by-key-for-edit (constantly {:answers [{:key       "liite"
+                                                                                       :fieldType "attachment"
+                                                                                       :value     ["attachment-1"]}]})
+                  file-store/get-metadata                      (fn [& _] (throw (ex-info "should not be called" {})))]
+      (should= 404 (:status (handler (oppija-request :get (str "/hakemus/api/files/attachment-2/signed-download?application-key="
+                                                               @oppija-application-key)
+                                                     "oppija-owner"))))))
+
+  (it "does not return a signed download url for an attachment that is not scanned clean or is deleted"
+    (doseq [metadata [{:virus-scan-status "not_started" :deleted nil}
+                      {:virus-scan-status "virus_found" :deleted nil}
+                      {:virus-scan-status "done" :deleted "2026-01-01T00:00:00Z"}]]
+      (with-redefs [store/get-latest-application-by-key-for-edit (constantly {:answers [{:key       "liite"
+                                                                                         :fieldType "attachment"
+                                                                                         :value     ["attachment-1"]}]})
+                    file-store/get-metadata                      (fn [_ keys] [(assoc metadata :key (first keys))])]
+        (should= 404 (:status (handler (oppija-request :get (str "/hakemus/api/files/attachment-1/signed-download?application-key="
+                                                                 @oppija-application-key)
+                                                       "oppija-owner")))))))
+
+  (it "does not return a signed download url to another person, a weak session or without a session"
+    (with-redefs [store/get-latest-application-by-key-for-edit (constantly {:answers [{:key       "liite"
+                                                                                       :fieldType "attachment"
+                                                                                       :value     ["attachment-1"]}]})
+                  file-store/get-metadata                      (fn [& _] (throw (ex-info "should not be called" {})))]
+      (let [url (str "/hakemus/api/files/attachment-1/signed-download?application-key=" @oppija-application-key)]
+        (should= 404 (:status (handler (oppija-request :get url "oppija-other"))))
+        (should= 404 (:status (handler (oppija-request :get url "oppija-weak"))))
+        (should= 401 (:status (handler (oppija-request :get url nil)))))))
+
+  (it "responds service unavailable when the attachment metadata cannot be fetched"
+    (with-redefs [store/get-latest-application-by-key-for-edit (constantly {:answers [{:key       "liite"
+                                                                                       :fieldType "attachment"
+                                                                                       :value     ["attachment-1"]}]})
+                  file-store/get-metadata                      (fn [& _] (throw (RuntimeException. "Liiteri down")))]
+      (should= 503 (:status (handler (oppija-request :get (str "/hakemus/api/files/attachment-1/signed-download?application-key="
+                                                               @oppija-application-key)
+                                                     "oppija-owner"))))))
+
+  (it "does not return a signed download url when authenticated applying is turned off"
+    (with-redefs [fc/feature-enabled? (constantly false)]
+      (should= 404 (:status (handler (oppija-request :get (str "/hakemus/api/files/attachment-1/signed-download?application-key="
+                                                               @oppija-application-key)
+                                                     "oppija-owner"))))))
+
+  (it "does not serve attachments by the old download route"
+    (should= 404 (:status (handler (oppija-request :get (str "/hakemus/api/files/attachment-1?application-key=" @oppija-application-key)
+                                                   "oppija-owner")))))
+
+  (it "does not delete attachments by the old delete route"
+    (let [deleted-keys (atom [])]
+      (with-redefs [file-store/delete-file (fn [_ key] (swap! deleted-keys conj key) {:key key})]
+        (should= 404 (:status (handler (oppija-request :delete "/hakemus/api/files/attachment-1" nil))))
+        (should= 404 (:status (handler (oppija-request :delete "/hakemus/api/files/attachment-1" "oppija-owner"))))
+        (should= [] @deleted-keys)))))
 
 
 (defn- cookie-value [resp cookie-name]
