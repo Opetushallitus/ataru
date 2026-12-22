@@ -331,6 +331,21 @@ test.describe('Virkailijan hakemuksen muokkaus', () => {
     await expect(getSubmitButton(page)).toBeDisabled()
   })
 
+  test('ei tarjoa selaimen automaattitäyttöä henkilötietokenttiin', async () => {
+    const secret = requireVirkailijaSecret(virkailijaSecret)
+    await page.goto(`/hakemus?virkailija-secret=${secret}`)
+    for (const testId of [
+      'first-name-input',
+      'last-name-input',
+      'email-input',
+    ]) {
+      await expect(page.getByTestId(testId)).toHaveAttribute(
+        'autocomplete',
+        'new-password'
+      )
+    }
+  })
+
   test('muuttaa arvoja ja tallentaa hakemuksen', async () => {
     await avaaHakemusVirkailijanIstunnolla(
       page,
