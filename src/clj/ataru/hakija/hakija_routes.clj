@@ -6,7 +6,6 @@
             [ataru.forms.form-store :as form-store]
             [ataru.hakija.hakija-form-service :as form-service]
             [ataru.hakija.hakija-application-service :as hakija-application-service]
-            [ataru.files.file-store :as file-store]
             [ataru.koodisto.koodisto :as koodisto]
             [ataru.schema.form-schema :as ataru-schema]
             [ataru.schema.koski-tutkinnot-schema :as koski-schema]
@@ -949,14 +948,7 @@
                                                                                   key
                                                                                   (:content-type metadata)
                                                                                   (:content-disposition metadata))})))
-                    (response/not-found {:error "No attachment found"}))))))
-      (api/DELETE "/:key" []
-        :summary "Delete a file"
-        :path-params [key :- s/Str]
-        :return {:key s/Str}
-        (if-let [resp (file-store/delete-file liiteri-cas-client key)]
-          (response/ok resp)
-          (response/bad-request {:failures (str "Failed to delete file with key " key)}))))
+                    (response/not-found {:error "No attachment found"})))))))
     (api/POST "/client-error" []
       :summary "Log client-side errors to server log"
       :body [error-details client-error/ClientError]

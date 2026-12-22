@@ -1285,7 +1285,14 @@
 
   (it "does not serve attachments by the old download route"
     (should= 404 (:status (handler (oppija-request :get (str "/hakemus/api/files/attachment-1?application-key=" @oppija-application-key)
-                                                   "oppija-owner"))))))
+                                                   "oppija-owner")))))
+
+  (it "does not delete attachments by the old delete route"
+    (let [deleted-keys (atom [])]
+      (with-redefs [file-store/delete-file (fn [_ key] (swap! deleted-keys conj key) {:key key})]
+        (should= 404 (:status (handler (oppija-request :delete "/hakemus/api/files/attachment-1" nil))))
+        (should= 404 (:status (handler (oppija-request :delete "/hakemus/api/files/attachment-1" "oppija-owner"))))
+        (should= [] @deleted-keys)))))
 
 
 (defn- cookie-value [resp cookie-name]
