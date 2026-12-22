@@ -4,6 +4,7 @@
             [ataru.person-service.person-service :as person-service]
             [ataru.applications.application-store :as application-store]
             [ataru.kk-application-payment.fixtures :as payment-fixtures]
+            [ataru.kk-application-payment.kk-application-payment :as kk-application-payment]
             [ataru.koodisto.koodisto :as koodisto]
             [speclj.core :refer [describe tags it should== should= should-throw]]
   )
@@ -208,6 +209,7 @@
                     (with-redefs [koodisto/get-koodisto-options                       (constantly [])
                                   application-store/get-application-heading-list      (constantly applications)
                                   application-store/get-nationalities-for-applications (constantly {})
+                                  kk-application-payment/get-kk-payment-states        (constantly {})
                                   aac/filter-authorized-by-session                    (fn [_ _ _ _ applications] applications)]
                       (-> (#'application-service/get-application-list-by-query
                             nil (person-service/->FakePersonService) nil nil nil nil {} {}
