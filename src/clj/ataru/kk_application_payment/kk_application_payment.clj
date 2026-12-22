@@ -262,6 +262,20 @@
   [haku]
   (:maksullinen-kk-haku? haku))
 
+(defn eta-equivalent-country-codes
+  "Country codes of ETA (European Economic Area) members (including EU members) and countries with
+   applicable bilateral agreements (currently only Switzerland). Throws if the codes are not available, with
+   error-data as the ex-data."
+  [koodisto-cache error-data]
+  (let [eta-area           (->> (koodisto/get-koodisto-options koodisto-cache "valtioryhmat" 1 false)
+                                (filter #(= "ETA" (:value %)))
+                                (first))
+        swiss-country-code "756"
+        eta-country-codes  (set (map :value (:within eta-area)))]
+    (when (empty? eta-country-codes)
+      (throw (ex-info "Could not fetch country codes for ETA area" error-data)))
+    (conj eta-country-codes swiss-country-code)))
+
 (defn- is-eta-equivalent-citizen?
   "Citizens of ETA (European Economic Area) members (including EU members) and countries with
    applicable bilateral agreements (currently only Switzerland) are exempt from the application
@@ -269,14 +283,7 @@
   [koodisto-cache person]
   (let [vahvasti-yksiloity?  (or (:yksiloityVTJ person)
                                  (:yksiloityEidas person))
-        eta-area             (->> (koodisto/get-koodisto-options koodisto-cache "valtioryhmat" 1 false)
-                                 (filter #(= "ETA" (:value %)))
-                                 (first))
-        swiss-country-code   "756"
-        eta-country-codes    (set (map :value (:within eta-area)))
-        exempt-country-codes (conj eta-country-codes swiss-country-code)]
-    (when (empty? eta-country-codes)
-      (throw (ex-info "Could not fetch country codes for ETA area" {:person-oid (:oid person)})))
+        exempt-country-codes (eta-equivalent-country-codes koodisto-cache {:person-oid (:oidHenkilo person)})]
     (and vahvasti-yksiloity?
          (some #(contains? exempt-country-codes (:kansalaisuusKoodi %)) (:kansalaisuus person)))))
 

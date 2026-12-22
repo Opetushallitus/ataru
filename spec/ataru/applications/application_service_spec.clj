@@ -3,7 +3,10 @@
             [ataru.applications.application-access-control :as aac]
             [ataru.person-service.person-service :as person-service]
             [ataru.applications.application-store :as application-store]
-            [speclj.core :refer [describe tags it should-not should== should=]]
+            [ataru.kk-application-payment.fixtures :as payment-fixtures]
+            [ataru.kk-application-payment.kk-application-payment :as kk-application-payment]
+            [ataru.koodisto.koodisto :as koodisto]
+            [speclj.core :refer [describe tags it should== should= should-throw]]
   )
 )
 
@@ -170,3 +173,53 @@
            ["hakukohde-1"]
            "unprocessed"
            "processing"))))))
+
+(describe "Lukuvuosimaksuvelvollisten suodatus kansalaisuuden perusteella"
+  (tags :unit)
+
+  (it "käyttää yksilöidylle oppijanumerorekisterin ja muille hakemuksen kansalaisuutta"
+    (let [applications [{:id 1 :person-oid "1.2.3.4.5.303"}   ; yksilöity, 784
+                        {:id 2 :person-oid "1.2.3.4.5.808"}   ; yksilöity, 250
+                        {:id 3 :person-oid "1.2.3.4.5.555"}   ; yksilöity, 756
+                        {:id 4 :person-oid "1.2.3.4.5.248"}   ; yksilöity, 248
+                        {:id 5 :person-oid "1.2.3.4.5.1"}     ; yksilöimätön
+                        {:id 6 :person-oid "1.2.3.4.5.1"}     ; yksilöimätön
+                        {:id 7 :person-oid "1.2.3.4.5.1"}     ; yksilöimätön
+                        {:id 8}                               ; ei henkilöä
+                        {:id 9}]]                             ; ei henkilöä eikä kansalaisuutta, otetaan mukaan
+      (with-redefs [koodisto/get-koodisto-options                       (constantly payment-fixtures/koodisto-valtioryhmat-response)
+                    application-store/get-nationalities-for-applications (constantly {1 #{"246"}
+                                                                                      2 #{"784"}
+                                                                                      5 #{"784"}
+                                                                                      6 #{"752"}
+                                                                                      7 #{"784" "250"}
+                                                                                      8 #{"840"}})]
+        (should= [1 5 8 9]
+                 (map :id (#'application-service/filter-payment-obligated-by-nationality
+                            nil
+                            (person-service/get-persons
+                              (person-service/->FakePersonService)
+                              (distinct (keep :person-oid applications)))
+                            applications)))))))
+
+(describe "Hakemuslistan lukuvuosimaksusuodatin, kun ETA-maiden koodeja ei saada koodistosta"
+  (tags :unit)
+
+  (let [hae-lista (fn [applications]
+                    (with-redefs [koodisto/get-koodisto-options                       (constantly [])
+                                  application-store/get-application-heading-list      (constantly applications)
+                                  application-store/get-nationalities-for-applications (constantly {})
+                                  kk-application-payment/get-kk-payment-states        (constantly {})
+                                  aac/filter-authorized-by-session                    (fn [_ _ _ _ applications] applications)]
+                      (-> (#'application-service/get-application-list-by-query
+                            nil (person-service/->FakePersonService) nil nil nil nil {} {}
+                            {:filters {:only-payment-obligated {:obligated true}}})
+                          :filtered-applications
+                          doall)))]
+    (describe "tyhjä ja ei-tyhjä lista"
+      (it "palauttaa tyhjän listan, kun suodatettavia hakemuksia ei ole"
+        (should= [] (hae-lista [])))
+
+      (it "epäonnistuu eikä näytä virheellisesti rajattua listaa, kun suodatettavia hakemuksia on"
+        (should-throw clojure.lang.ExceptionInfo "Could not fetch country codes for ETA area"
+          (hae-lista [{:id 1 :key "1" :person-oid "1.2.3.4.5.303"}]))))))

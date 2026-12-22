@@ -719,6 +719,16 @@ SELECT
 FROM application_hakukohde_attachment_reviews
 WHERE application_key = :application_key;
 
+-- name: yesql-get-nationalities-for-applications
+SELECT
+  application_id,
+  value AS nationality
+FROM group_answer_values
+WHERE application_id IN (:application_ids)
+  AND key = 'nationality'
+  AND value IS NOT NULL
+  AND value != '';
+
 -- name: yesql-get-attachment-reviews-for-applications
 SELECT
   application_key,

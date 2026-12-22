@@ -922,6 +922,16 @@
    (cond->> (mapv ->kebab-case-kw (exec-db :db queries/yesql-get-application-attachment-reviews {:application_key application-key}))
             without-modified-time? (map #(dissoc % :modified-time)))))
 
+(defn get-nationalities-for-applications
+  "Hakemuksilla ilmoitettujen kansalaisuuksien maakoodit hakemuksen id:n mukaan."
+  [application-ids]
+  (if (seq application-ids)
+    (->> (db/exec :db queries/yesql-get-nationalities-for-applications {:application_ids application-ids})
+         (reduce (fn [acc {:keys [application_id nationality]}]
+                   (update acc application_id (fnil conj #{}) nationality))
+                 {}))
+    {}))
+
 (defn get-attachment-reviews-for-applications [application-keys]
   (let [reviews (db/exec :db queries/yesql-get-attachment-reviews-for-applications {:application_keys application-keys})]
     (group-by :application_key reviews)))
