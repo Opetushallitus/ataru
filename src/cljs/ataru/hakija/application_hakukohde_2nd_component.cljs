@@ -60,18 +60,6 @@
                 ^{:key uri}
                 [koulutustyyppi-filter-row label is-selected on-select]))])]))))
 
-(defn hide-toast-after-delay []
-  (dispatch [:application/hide-hakukohde-toast]))
-
-(defn hide-poistettu-toast-after-delay []
-  (dispatch [:application/hide-hakukohde-poistettu-toast]))
-
-(defn- start-toast-hide-timer []
-  (js/setTimeout hide-toast-after-delay 3500))
-
-(defn- start-poistettu-toast-hide-timer []
-  (js/setTimeout hide-poistettu-toast-after-delay 3500))
-
 (defn- search-hit-hakukohde-row
   [hakukohde-oid idx]
   (let [aria-header-id (str "hakukohde-search-hit-header-" hakukohde-oid)
@@ -79,9 +67,10 @@
                      (dispatch [:application/hakukohde-query-process (atom "") idx])
                      (dispatch [:application/set-active-hakukohde-search nil])
                      (dispatch [:application/hakukohde-add-selection-2nd hakukohde-oid idx])
-                     (dispatch [:application/show-hakukohde-toast @(subscribe [:application/hakukohde-label hakukohde-oid])])
-                     (.focus (.getElementById js/document "valitut-hakukohteet") #js {:focusVisible true})
-                     (start-toast-hide-timer))]
+                     (dispatch [:application/show-hakukohde-ilmoitus
+                                (str (translations/get-hakija-translation :application-study-program-added @(subscribe [:application/form-language]))
+                                     @(subscribe [:application/hakukohde-label hakukohde-oid]))])
+                     (.focus (.getElementById js/document "valitut-hakukohteet") #js {:focusVisible true}))]
 
     [:div.application__search-hit-hakukohde-row-2nd
      {:on-mouse-down #(.preventDefault %)
@@ -121,8 +110,7 @@
         lang @(subscribe [:application/form-language])
         label (translations/get-hakija-translation :remove lang)
         on-click-fn #(when-not cannot-remove?
-                       (dispatch [:application/show-hakukohde-poistettu-toast (str (translations/get-hakija-translation :application-study-program-removed lang))])
-                       (start-poistettu-toast-hide-timer)
+                       (dispatch [:application/show-hakukohde-ilmoitus (translations/get-hakija-translation :application-study-program-removed lang)])
                        (.focus (.getElementById js/document "valitut-hakukohteet") #js {:focusVisible true})
                        (dispatch [:application/hakukohde-remove-by-idx idx]))]
     [:div.application__hakukohde-2nd-row__selected-button-wrapper
@@ -167,12 +155,6 @@
      (when @editable?
        [remove-hakukohde idx])]))
 
-(defn hide-alert-after-delay []
-  (dispatch [:application/hide-hakukohde-siirretty-alert]))
-
-(defn- start-alert-hide-timer []
-  (js/setTimeout hide-alert-after-delay 3500))
-
 (defn- hakukohde-priority [idx hakukohde-oid hakukohteet-count]
   (let [editable? (subscribe [:application/hakukohteet-editable?])
         lang @(subscribe [:application/form-language])
@@ -183,10 +165,8 @@
         decrease-disabled (or (not @editable?) (= idx (max 0 (dec hakukohteet-count))))
         change-priority-fn (fn [acc]
                              (dispatch [:application/change-hakukohde-priority hakukohde-oid acc idx])
-                             (if (= acc 1)
-                               (dispatch [:application/show-hakukohde-siirretty-alas-alert hakukohde-siirretty-alas])
-                               (dispatch [:application/show-hakukohde-siirretty-ylos-alert hakukohde-siirretty-ylos]))
-                             (start-alert-hide-timer))]
+                             (dispatch [:application/show-hakukohde-ilmoitus
+                                        (if (= acc 1) hakukohde-siirretty-alas hakukohde-siirretty-ylos)]))]
     [:div.application__hakukohde-2nd-row__hakukohde-order
      [:span
       [:i.zmdi.zmdi-caret-up.zmdi-hc-2x
@@ -261,15 +241,33 @@
       (not hakukohteet-full?) [lisaa-hakukohde-button remaining-hakukohteet]
       :else nil)))
 
-(defn toast-component [visible? message]
-  (when visible?
-    [:div.application__toast-message
-     {:role "alert"
-      :aria-modal "true"
-      :aria-labelledby "valitut-hakukohteet"
-      :aria-live "assertive"
-      :tab-index -1}
-     message ]))
+(defn- hakukohde-ilmoitus
+  "Kelluva ilmoitus hakukohteen lisäämisestä, poistamisesta tai siirtämisestä.
+  Ilmoitus pysyy näkyvissä, kunnes hakija sulkee sen tai seuraava ilmoitus
+  korvaa sen. Ruudunlukijalle teksti luetaan aina sivulla olevasta
+  tila-alueesta, jotta jokainen ilmoitus luetaan myös silloin, kun näkyvä
+  ilmoitus vaihtuu toiseen."
+  []
+  (let [{:keys [id message]} @(subscribe [:application/hakukohde-ilmoitus])
+        lang                 @(subscribe [:application/form-language])]
+    [:<>
+     [:div.visually-hidden
+      {:role "status"}
+      (when message
+        ^{:key id} [:span message])]
+     (when message
+       ^{:key id}
+       [:div.application__toast-message
+        [:span {:aria-hidden true} message]
+        [:button.application__toast-message-close
+         {:type       "button"
+          :aria-label (translations/get-hakija-translation :close-notification lang)
+          ;; Painike poistuu sulkemisen jälkeen, joten fokus siirretään
+          ;; valittuihin hakukohteisiin, ettei se putoa sivun alkuun.
+          :on-click   #(do (dispatch [:application/hide-hakukohde-ilmoitus])
+                           (.focus (.getElementById js/document "valitut-hakukohteet") #js {:focusVisible true}))}
+         [:i.zmdi.zmdi-close {:aria-hidden true}]]])]))
+
 (defn hakukohteet
   [_ _]
   (let [selected-hakukohteet (subscribe [:application/selected-hakukohteet])
@@ -277,19 +275,9 @@
         hakukohteet-full? (subscribe [:application/hakukohteet-full?])
         max-hakukohteet (subscribe [:application/max-hakukohteet])
         editable? (subscribe [:application/hakukohteet-editable?])
-        lang @(subscribe [:application/form-language])
-        lisatty-toast (subscribe [:application/hakukohde-lisatty-toast])
-        poistettu-toast (subscribe [:application/hakukohde-poistettu-toast])
-        {:keys [poistettu-visible? poistettu-message]} @poistettu-toast
-        {:keys [lisatty-visible? hakukohde-nimi]} @lisatty-toast
-        hakukohde-siirretty-alert (subscribe [:application/hakukohde-siirretty-alert])
-        {:keys [siirretty-alert-visible? siirretty-alert-message]} @hakukohde-siirretty-alert
-        lisatty-hakukonde-nimi-message (str (translations/get-hakija-translation :application-study-program-added lang) hakukohde-nimi)]
+        lang @(subscribe [:application/form-language])]
     [:div.application__wrapper-element
      [:div.application__wrapper-contents.application__hakukohde-2nd-contents-wrapper
-      (toast-component lisatty-visible? lisatty-hakukonde-nimi-message)
-      (toast-component siirretty-alert-visible? siirretty-alert-message)
-      (toast-component poistettu-visible? poistettu-message)
       [:div.application__form-field
        [:div.application__hakukohde-selected-list
         {:id "valitut-hakukohteet"
@@ -300,4 +288,8 @@
                 hakukohde-oid (when (not= "" hakukohde-oid) hakukohde-oid)]
             ^{:key (str "hakukohde-row-" idx)} [hakukohde-row idx hakukohde-oid hakukohteet-count]))]
        (when @editable?
-         [add-hakukohde-row @hakukohteet-full? @max-hakukohteet hakukohteet-count])]]]))
+         [add-hakukohde-row @hakukohteet-full? @max-hakukohteet hakukohteet-count])]
+      ;; Ilmoitus on hakukohdeosion lopussa, jotta sen Sulje-painike tulee
+      ;; vastaan eteenpäin sarkaimella siirryttäessä ennen seuraavaa osiota,
+      ;; vaikka ilmoitus näkyy kelluvana sivun alalaidassa.
+      [hakukohde-ilmoitus]]]))
