@@ -11,7 +11,8 @@
             [ataru.config.core :refer [config]]
             [ataru.db.flyway-migration :as migration]
             [clojure.string]
-            [ataru.log.audit-log :as audit-log]))
+            [ataru.log.audit-log :as audit-log])
+  (:import (com.zaxxer.hikari HikariDataSource)))
 
 (defqueries "sql/form-queries.sql")
 
@@ -399,8 +400,15 @@
                                        form3a {}
                                        audit-logger nil)))
 
+(defn- evict-pooled-connections!
+  "Skeeman uudelleenluonti vanhentaa yhteyksille välimuistitetut kyselysuunnitelmat, jolloin kyselyt
+   voivat kaatua virheeseen \"cached plan must not change result type\"."
+  []
+  (.softEvictConnections (.getHikariPoolMXBean ^HikariDataSource (db/get-datasource :db))))
+
 (defn reset-test-db [insert-initial-fixtures?]
   (db/clear-db! :db (-> config :db :schema))
   (migration/migrate (audit-log/new-dummy-audit-logger))
+  (evict-pooled-connections!)
   (when insert-initial-fixtures? (init-db-fixture)))
 
