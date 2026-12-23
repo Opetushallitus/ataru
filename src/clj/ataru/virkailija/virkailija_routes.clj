@@ -31,6 +31,7 @@
             [ataru.middleware.session-timeout :as session-timeout]
             [clj-ring-db-session.session.session-client :as session-client]
             [ataru.maksut.maksut-protocol :as maksut-protocol]
+            [ataru.maksut.maksut-util :as maksut-util]
             [ataru.middleware.user-feedback :as user-feedback]
             [ataru.schema.form-schema :as ataru-schema]
             [ataru.schema.form-element-schema :as form-schema]
@@ -1405,11 +1406,8 @@
                 secret       (:secret invoice)
                 lang         (or locale "fi")
                 payment-url  (url-helper/resolve-url :maksut-service.hakija-get-by-secret secret lang)
-                amount       (bigdec (:amount invoice))
-                vat          (when (:vat invoice) (bigdec (:vat invoice)))
-                total-amount (if vat
-                               (+ amount (* amount (/ vat 100)))
-                               amount)]
+                {total-amount :amount
+                 vat          :vat} (maksut-util/lasku-totals invoice)]
 
             (audit-log/log audit-logger
                            {:new       {:origin   origin
