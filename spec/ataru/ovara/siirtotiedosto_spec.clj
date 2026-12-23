@@ -6,26 +6,27 @@
             [ataru.log.audit-log :as audit-log]
             [ataru.siirtotiedosto-service :as siirtotiedosto-service]
             [ataru.siirtotiedosto.siirtotiedosto-store :as siirtotiedosto-store]
-            [speclj.core :refer [before-all describe it should= tags]])
+            [cheshire.core :as json]
+            [speclj.core :refer [before-all describe it should= should-not= tags]])
   (:import
     (ataru.siirtotiedosto_service CommonSiirtotiedostoService)
     (fi.vm.sade.valinta.dokumenttipalvelu SiirtotiedostoPalvelu)
     (fi.vm.sade.valinta.dokumenttipalvelu.dto ObjectMetadata)))
 
-(defn create-mock-siirtotiedosto-client [config]
-  (proxy
-    [SiirtotiedostoPalvelu]
-    [(-> config :siirtotiedostot :aws-region)
-     (-> config :siirtotiedostot :s3-bucket)
-     (-> config :siirtotiedostot :transferFileTargetRoleArn)]
-    (saveSiirtotiedosto [_ _ _ _ _ _ _]
-      (new ObjectMetadata
-           "key"
-           "documentId"
-           ["tag"]
-           nil
-           0
-           "var6"))))
+(defn create-mock-siirtotiedosto-client
+  ([config]
+   (create-mock-siirtotiedosto-client config nil))
+  ([config exported-form-ids]
+   (proxy
+     [SiirtotiedostoPalvelu]
+     [(-> config :siirtotiedostot :aws-region)
+      (-> config :siirtotiedostot :s3-bucket)
+      (-> config :siirtotiedostot :transferFileTargetRoleArn)]
+     (saveSiirtotiedosto [_ file-type _ _ _ stream _]
+       (when (and exported-form-ids (= "lomake" file-type))
+         (let [forms (json/parse-string (slurp stream) true)]
+           (swap! exported-form-ids into (map :id forms))))
+       (new ObjectMetadata "key" "documentId" ["tag"] nil 0 "var6")))))
 
 (defn create-mock-siirtotiedosto-client-that-always-fails [config error-message]
   (proxy
@@ -64,26 +65,39 @@
                 (should= 5 (get-in result [:info :applications])) ;these amounts depend on initial fixture contents (9 forms in DB, only 2 used)
                 (should= 2 (get-in result [:info :forms]))))
 
-          (it "should re-export an older form version used by a new application while ignoring new unused form versions"
+          (it "should re-export the referenced version once and omit the newer unused version of the same form"
               (Thread/sleep 50)
-              (form-store/create-new-form! test-db/form2)
-              (application-store/add-application (assoc test-db/application1 :person-oid "9.9.9") [] test-db/form1 {} audit-logger nil)
-              (Thread/sleep 50)
-              (let [previous-success (siirtotiedosto-store/get-latest-successful-data)
-                    siirtotiedosto-client (create-mock-siirtotiedosto-client config)
-                    siirtotiedosto-service (CommonSiirtotiedostoService. siirtotiedosto-client)
-                    result (siirtotiedosto-service/create-next-siirtotiedosto siirtotiedosto-service)
-                    forms-only-result (siirtotiedosto-service/siirtotiedosto-forms
-                                        siirtotiedosto-service
-                                        {:window-start   (:window-start result)
-                                         :window-end     (:window-end result)
-                                         :execution-uuid "manual-forms-window-test"})]
-                (should= true (:success result))
-                (should= (:window-end previous-success) (:window-start result))
-                (should= 1 (get-in result [:info :applications]))
-                (should= 1 (get-in result [:info :forms]))
-                (should= true (:success forms-only-result))
-                (should= 1 (:total-count forms-only-result))))
+              (let [old-form test-db/form1
+                    old-id   (:id old-form)]
+                (doseq [person-oid ["9.9.9" "9.9.10"]]
+                  (application-store/add-application
+                    (assoc test-db/application1 :person-oid person-oid :form old-id)
+                    [] old-form {} audit-logger nil))
+                (let [new-form (form-store/create-new-form!
+                                 (assoc-in old-form [:name :fi] "Uudempi käyttämätön versio")
+                                 (:key old-form))]
+                  (should= (:key old-form) (:key new-form))
+                  (should-not= old-id (:id new-form)))
+                (Thread/sleep 50)
+                (let [previous-success (siirtotiedosto-store/get-latest-successful-data)
+                      exported-ids     (atom [])
+                      service          (CommonSiirtotiedostoService. (create-mock-siirtotiedosto-client config exported-ids))
+                      result           (siirtotiedosto-service/create-next-siirtotiedosto service)]
+                  (should= true (:success result))
+                  (should= (:window-end previous-success) (:window-start result))
+                  (should= 2 (get-in result [:info :applications]))
+                  (should= 1 (get-in result [:info :forms]))
+                  (should= [old-id] @exported-ids)
+
+                  (reset! exported-ids [])
+                  (let [forms-only-result (siirtotiedosto-service/siirtotiedosto-forms
+                                            service
+                                            {:window-start   (:window-start result)
+                                             :window-end     (:window-end result)
+                                             :execution-uuid "manual-forms-window-test"})]
+                    (should= true (:success forms-only-result))
+                    (should= 1 (:total-count forms-only-result))
+                    (should= [old-id] @exported-ids)))))
 
           (it "should export 0 applications and 0 forms when only unused form versions were saved in the window"
               (Thread/sleep 50)
