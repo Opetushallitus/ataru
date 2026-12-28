@@ -208,7 +208,8 @@ export const luoLomakeAvaimella = async (
   page: Page,
   lomakkeenAvain: string,
   content: unknown[],
-  nimi = 'Testilomake'
+  nimi = 'Testilomake',
+  kielet: string[] = ['fi']
 ): Promise<void> => {
   // Poistetaan mahdollinen edellisestä epäonnistuneesta ajosta jäänyt
   // samanavaiminen lomake, jotta luonti on turvallista ajaa uudestaan.
@@ -219,9 +220,9 @@ export const luoLomakeAvaimella = async (
     {
       data: {
         key: lomakkeenAvain,
-        name: { fi: nimi },
+        name: Object.fromEntries(kielet.map((kieli) => [kieli, nimi])),
         content,
-        languages: ['fi'],
+        languages: kielet,
         locked: null,
         'locked-by': null,
       },
