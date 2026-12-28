@@ -1,6 +1,7 @@
 (ns ataru.virkailija.application.application-subs
   (:require [ataru.application-common.application-field-common :as common]
             [ataru.component-data.person-info-module :as person-info-module]
+            [ataru.constants :as constants]
             [ataru.tarjonta.haku :as haku]
             [ataru.util :as u]
             [ataru.tutkinto.tutkinto-util :as tutkinto-util]
@@ -291,7 +292,7 @@
   (and
     (-> db :application :single-information-request :subject u/not-blank?)
     (-> db :application :single-information-request :message u/not-blank?)
-    (<= (count (-> db :application :single-information-request :subject)) 120))
+    (<= (count (-> db :application :single-information-request :subject)) constants/information-request-subject-max-length))
   )
 
 (defn- mass-review-notes-button-enabled?

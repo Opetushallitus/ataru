@@ -3,6 +3,7 @@
             [ataru.application.review-states :as review-states]
             [ataru.cljs-util :as cljs-util]
             [ataru.config :as config]
+            [ataru.constants :as constants]
             [ataru.translations.texts :as texts]
             [ataru.util :as util]
             [ataru.virkailija.application.application-subs]
@@ -819,7 +820,7 @@
      [:div.application-handling__information-request-text-input-container
       [:input.application-handling__information-request-text-input
        {:value     @subject
-        :maxLength 120
+        :maxLength constants/information-request-subject-max-length
         :on-change (fn [event]
                      (let [subject (-> event .-target .-value)]
                        (dispatch [:application/set-information-request-subject subject])))}]]]))

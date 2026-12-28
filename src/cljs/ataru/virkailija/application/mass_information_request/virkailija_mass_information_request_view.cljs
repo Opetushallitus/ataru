@@ -1,5 +1,6 @@
 (ns ataru.virkailija.application.mass-information-request.virkailija-mass-information-request-view
-  (:require [reagent.core :as reagent]
+  (:require [ataru.constants :as constants]
+            [reagent.core :as reagent]
             [re-frame.core :refer [subscribe dispatch]]))
 
 (defn mass-information-request-link
@@ -35,7 +36,7 @@
            [:div.application-handling__information-request-text-input-container
             [:input.application-handling__information-request-text-input
              {:value     @subject
-              :maxLength 120
+              :maxLength constants/information-request-subject-max-length
               :on-change #(dispatch [:application/set-mass-information-request-subject (-> % .-target .-value)])}]]]
           [:div.application-handling__information-request-row
            [:textarea.application-handling__information-request-message-area.application-handling__information-request-message-area--large

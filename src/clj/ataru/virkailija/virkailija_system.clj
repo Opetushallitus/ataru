@@ -249,10 +249,9 @@
                                 (-> config :siirtotiedostot :s3-bucket)
                                 (-> config :siirtotiedostot :transferFileTargetRoleArn))
 
-    :koski-client (cas/new-client "/koski" "/cas/virkailija" "koskiUser")
     :koski-service (component/using
                      (koski-service/map->IntegratedKoskiTutkintoService {})
-                     {:koski-cas-client :koski-client})
+                     [])
 
     :application-service (component/using
                            (application-service/new-application-service)

@@ -21,6 +21,7 @@
             [ataru.cypress :as cypress]
             [ataru.files.file-store :as file-store]
             [ataru.forms.form-access-control :as access-controlled-form]
+            [ataru.forms.form-feedback-service :as form-feedback-service]
             [ataru.forms.form-store :as form-store]
             [ataru.forms.hakukohderyhmat :as hakukohderyhmat]
             [ataru.haku.haku-service :as haku-service]
@@ -379,11 +380,20 @@
           (response/not-found {:error (str "Form not found on haku " haku-oid)})))
         )
 
-    (api/GET "/forms/:id" []
+    (api/GET "/forms/:id" {session :session}
       :path-params [id :- Long]
       :return ataru-schema/FormWithContent
-      :summary "Get content for form"
-      (ok (form-store/fetch-form id)))
+      :summary "Get content for form. Requires form edit rights to the form."
+      (let [form (form-store/fetch-form id)]
+        (cond
+          (nil? form)
+          (response/not-found {:error (str "Lomaketta " id " ei löydy")})
+
+          (not (access-controlled-form/form-visible-to-user? form session tarjonta-service organization-service))
+          (response/forbidden {:error (str "Käyttäjällä ei oikeutta lomakkeeseen " id)})
+
+          :else
+          (ok form))))
 
     (api/PUT "/forms/:id" {session :session}
       :summary "Edit form content"
@@ -417,6 +427,25 @@
         (:decisionFee payment-info)
         session tarjonta-service organization-service audit-logger)
       (ok {}))
+
+    (api/GET "/forms/:form-key/feedback/excel" {session :session}
+      :summary "Download feedback given by applicants on the form as an Excel file. Requires form edit rights to the form."
+      :path-params [form-key :- s/Str]
+      :query-params [{lang :- (s/enum "fi" "sv" "en") "fi"}]
+      (let [{:keys [filename body error]} (form-feedback-service/get-feedback-excel
+                                            form-key
+                                            (keyword lang)
+                                            session
+                                            tarjonta-service
+                                            organization-service
+                                            audit-logger)]
+        (case error
+          :not-found (response/not-found {:error (str "Lomaketta " form-key " ei löydy")})
+          :forbidden (response/forbidden {:error (str "Käyttäjällä ei oikeutta lomakkeen " form-key " palautteisiin")})
+          {:status  200
+           :headers {"Content-Type"        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                     "Content-Disposition" (str "attachment; filename=" filename)}
+           :body    body})))
 
     (api/PUT "/forms/:id/lock/:operation" {session :session}
       :path-params [id :- Long
@@ -1009,26 +1038,30 @@
               session
               [(:application-key information-request)]
               [:edit-applications])
-          (-> (information-request/store session
-                                         (-> information-request
-                                             (assoc :message-type
-                                                    (if (information-request :single-message)
-                                                      (-> "single-information-request")
-                                                      (-> "information-request"))))
-                                         job-runner)
-              (dissoc :reminder-processed-time)
-              (assoc :first-name (get-in session [:identity :first-name])
-                     :last-name (get-in session [:identity :last-name]))
-              response/ok)
+          (if (seq (application-store/nonexistent-application-keys [(:application-key information-request)]))
+            (response/not-found {:error (str "Hakemusta "
+                                             (:application-key information-request)
+                                             " ei löydy")})
+            (-> (information-request/store session
+                                           (-> information-request
+                                               (assoc :message-type
+                                                      (if (information-request :single-message)
+                                                        (-> "single-information-request")
+                                                        (-> "information-request"))))
+                                           job-runner)
+                (dissoc :reminder-processed-time)
+                (assoc :first-name (get-in session [:identity :first-name])
+                       :last-name (get-in session [:identity :last-name]))
+                response/ok))
           (response/unauthorized {:error (str "Hakemuksen "
                                               (:application-key information-request)
                                               " käsittely ei ole sallittu")})))
 
       (api/POST "/mass-information-request" {session :session}
-        :body [body {:message-and-subject {:message s/Str
-                                           :subject s/Str}
+        :body [body {:message-and-subject {:message ataru-schema/InformationRequestMessage
+                                           :subject ataru-schema/InformationRequestSubject}
                      :add-update-link     s/Bool
-                     :recipient-target    s/Str
+                     :recipient-target    ataru-schema/InformationRequestRecipientTarget
                      :application-keys    [s/Str]}]
         :summary "Send information requests to multiple applicants"
         :return {}
@@ -1039,15 +1072,18 @@
               session
               (:application-keys body)
               [:edit-applications])
-          (do (information-request/mass-store
-               (assoc (:message-and-subject body)
-                      :recipient-target (:recipient-target body)
-                      :add-update-link (:add-update-link body)
-                      :message-type "mass-information-request")
-                (:application-keys body)
-                (get-in session [:identity :oid])
-                job-runner)
-              (response/accepted {}))
+          (if-let [nonexistent-keys (seq (application-store/nonexistent-application-keys (:application-keys body)))]
+            (response/bad-request {:error            "Kaikkia hakemuksia ei löydy, viestejä ei lähetetty"
+                                   :application-keys nonexistent-keys})
+            (do (information-request/mass-store
+                 (assoc (:message-and-subject body)
+                        :recipient-target (:recipient-target body)
+                        :add-update-link (:add-update-link body)
+                        :message-type "mass-information-request")
+                  (:application-keys body)
+                  (get-in session [:identity :oid])
+                  job-runner)
+                (response/accepted {})))
           (response/unauthorized {:error "Hakemusten käsittely ei ole sallittu"})))
 
       (api/POST "/excel" {session :session}
