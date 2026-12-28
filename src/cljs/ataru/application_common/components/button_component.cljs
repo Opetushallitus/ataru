@@ -2,8 +2,9 @@
   (:require [schema.core :as s]))
 
 (s/defschema AriaAttributes
-  {:aria-haspopup                  (s/eq "listbox")
-   (s/optional-key :aria-expanded) (s/eq true)})
+  {(s/optional-key :aria-haspopup) (s/eq "listbox")
+   (s/optional-key :aria-expanded) s/Bool
+   (s/optional-key :aria-controls) s/Str})
 
 (s/defn button
   [{:keys [label
