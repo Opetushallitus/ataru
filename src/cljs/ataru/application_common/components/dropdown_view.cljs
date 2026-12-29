@@ -87,13 +87,15 @@
            option-id
            selected-value
            active?
-           register-ref]} :- (st/assoc
-                               SelectOptionProps
-                               :on-click s/Any
-                               :option-id s/Str
-                               :selected-value (s/maybe s/Str)
-                               :active? s/Bool
-                               :register-ref s/Any)]
+           register-ref
+           lang]} :- (st/assoc
+                       SelectOptionProps
+                       :on-click s/Any
+                       :option-id s/Str
+                       :selected-value (s/maybe s/Str)
+                       :active? s/Bool
+                       :register-ref s/Any
+                       :lang s/Keyword)]
   (let [selected? (= selected-value value)]
     [:li.a-dropdown-list__option
      {:id            option-id
@@ -111,7 +113,13 @@
       ;; ulkopuolisen tarkastelun koti raa'alle arvolle — vrt.
       ;; dropdown-field/data-selected-option-value.
       :data-value    value}
-     [:span.a-dropdown-list__option-label label]]))
+     [:span.a-dropdown-list__option-label label]
+     ;; Valittu tila kerrotaan myös vaihtoehdon nimessä, koska ruudunlukijat
+     ;; (esim. NVDA) eivät lue yhden valinnan listassa aria-selected-tilaa
+     ;; kohdistetulle vaihtoehdolle, vaikka muille ne lukevat "ei valittu".
+     (when selected?
+       [:span.visually-hidden
+        (str " (" (translations/get-hakija-translation :dropdown-option-selected lang) ")")])]))
 
 ;; Yksi Popup, jonka sisällä joko List (Item per vaihtoehto) tai Empty-tila.
 ;;
@@ -182,7 +190,8 @@
                                             {:on-click       on-click
                                              :selected-value selected-value
                                              :active?        (= active-option-id (:option-id option-props))
-                                             :register-ref   register-ref})])
+                                             :register-ref   register-ref
+                                             :lang           lang})])
              options-with-id))]]))
 
 ;; Kutsuu on-openia popupin DOM-elementillä, kun popup avautuu (myös kun se

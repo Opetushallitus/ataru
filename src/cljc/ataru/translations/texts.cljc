@@ -488,6 +488,9 @@
    :no-dropdown-search-hits                     {:fi "Ei hakutuloksia"
                                                  :sv "Inga sökresultat"
                                                  :en "No search results found"}
+   :dropdown-option-selected                    {:fi "valittu"
+                                                 :sv "vald"
+                                                 :en "selected"}
    :dropdown-one-option                         {:fi "1 vaihtoehto"
                                                  :sv "1 alternativ"
                                                  :en "1 option"}

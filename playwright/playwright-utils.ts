@@ -77,7 +77,11 @@ const resolveOptionLabel = async (
     optionEl = listbox.getByRole('option', { name: option })
   }
 
-  const text = await optionEl.textContent()
+  // Vain näkyvä label: valitun vaihtoehdon nimessä on lisäksi
+  // ruudunlukijalle tarkoitettu piilotettu "valittu"-teksti.
+  const text = await optionEl
+    .locator('.a-dropdown-list__option-label')
+    .textContent()
   return text ?? optionValue
 }
 

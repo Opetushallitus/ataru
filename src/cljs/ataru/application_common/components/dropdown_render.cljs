@@ -134,6 +134,11 @@
                              ([{:keys [sync?]}]
                               (when-not (or disabled? (:expanded? (current-state)))
                                 (on-query-change nil)
+                                ;; Kohdistus valittuun vaihtoehtoon, jotta
+                                ;; ruudunlukija kertoo avattaessa nykyisen
+                                ;; valinnan avaustavasta riippumatta.
+                                (when-let [selected-index (:selected-index (current-state))]
+                                  (set-active-index selected-index))
                                 (let [event [:application-components/expand-dropdown
                                              {:dropdown-id dropdown-id}]]
                                   (if sync?
