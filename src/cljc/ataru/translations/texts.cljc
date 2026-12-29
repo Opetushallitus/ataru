@@ -8,6 +8,9 @@
    :add                                         {:fi "Lisää"
                                                  :sv "Lägg till"
                                                  :en "Add"}
+   :add-nationality                             {:fi "Lisää kansalaisuus"
+                                                 :sv "Lägg till medborgarskap"
+                                                 :en "Add nationality"}
    :add-application-option                      {:fi "Lisää hakukohde"
                                                  :sv "Lägg till ansökningsmål"
                                                  :en "Add study programme"}

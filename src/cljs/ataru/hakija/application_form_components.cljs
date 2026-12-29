@@ -588,6 +588,26 @@
      (when can-remove?
        [remove-question-group-button field-descriptor idx])]))
 
+(defn- nationality-question-group? [field-descriptor]
+  (some #(= "nationality" (some-> (:id %) name)) (:children field-descriptor)))
+
+(defn- add-question-group-row-button
+  "Kysymysryhmän Lisää-painike. Kansalaisuusryhmän painikkeen teksti kertoo,
+  mitä lisätään. Muissa ryhmissä painikkeen saavutettavaan nimeen liitetään
+  ryhmän otsikko, jotta ruudunlukija kertoo, mihin ryhmään rivi lisätään."
+  [field-descriptor label lang]
+  (let [nationality? (nationality-question-group? field-descriptor)
+        text         (tu/get-hakija-translation (if nationality? :add-nationality :add) lang)]
+    [:div.application__add-question-group-row
+     [:button.application__add-question-group-button
+      (merge {:type     "button"
+              :on-click #(dispatch [:application/add-question-group-row field-descriptor])}
+             (when (and (not nationality?) (not (string/blank? label)))
+               {:aria-label (str text ": " label)}))
+      [:span.zmdi.zmdi-plus-circle.application__add-question-group-plus-sign
+       {:aria-hidden true}]
+      text]]))
+
 (defn- generic-question-group [field-descriptor label row-count cannot-edits? lang]
   [:div.application__question-group
    (when-not (string/blank? label)
@@ -604,13 +624,7 @@
               (not (some deref cannot-edits?))
               (not @(subscribe [:application/question-group-row-locked? field-descriptor idx])))]))]
    (when (not (some deref cannot-edits?))
-     [:div.application__add-question-group-row
-      [:a {:href     "#"
-           :on-click (fn add-question-group-row [event]
-                       (.preventDefault event)
-                       (dispatch [:application/add-question-group-row field-descriptor]))}
-       [:span.zmdi.zmdi-plus-circle.application__add-question-group-plus-sign]
-       (tu/get-hakija-translation :add lang)]])])
+     [add-question-group-row-button field-descriptor label lang])])
 
 (defn- tutkinto-question-group [field-descriptor label row-count cannot-edits? lang]
   [:div
