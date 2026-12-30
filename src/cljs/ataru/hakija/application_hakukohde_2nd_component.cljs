@@ -120,7 +120,10 @@
 
 (defn- clear-hakukohde [idx]
   (let [lang @(subscribe [:application/form-language])
-        on-click-fn #(dispatch [:application/hakukohde-clear-selection idx])]
+        ;; Ilmoitus päivitetään, ettei näkyviin jää tieto juuri tyhjennetyn
+        ;; hakukohteen lisäämisestä.
+        on-click-fn #(do (dispatch [:application/show-hakukohde-ilmoitus (translations/get-hakija-translation :application-study-program-removed lang)])
+                         (dispatch [:application/hakukohde-clear-selection idx]))]
     [:div.application__hakukohde-2nd-row__selected-button-wrapper
      [btn/button {:label    (translations/get-hakija-translation :clear lang)
                   :on-click on-click-fn}
@@ -264,8 +267,15 @@
           :aria-label (translations/get-hakija-translation :close-notification lang)
           ;; Painike poistuu sulkemisen jälkeen, joten fokus siirretään
           ;; valittuihin hakukohteisiin, ettei se putoa sivun alkuun.
-          :on-click   #(do (dispatch [:application/hide-hakukohde-ilmoitus])
-                           (.focus (.getElementById js/document "valitut-hakukohteet") #js {:focusVisible true}))}
+          ;; Hiirellä ilmoituksen voi sulkea kaukana hakukohdeosiosta, joten
+          ;; silloin sivua ei vieritetä. Näppäimistöllä sulkiessa (detail on
+          ;; 0) lista vieritetään näkyviin ja fokuskehys näytetään.
+          :on-click   (fn [e]
+                        (let [nappaimisto? (zero? (.-detail e))]
+                          (dispatch [:application/hide-hakukohde-ilmoitus])
+                          (.focus (.getElementById js/document "valitut-hakukohteet")
+                                  #js {:preventScroll (not nappaimisto?)
+                                       :focusVisible  nappaimisto?})))}
          [:i.zmdi.zmdi-close {:aria-hidden true}]]])]))
 
 (defn hakukohteet

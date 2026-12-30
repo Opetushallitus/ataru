@@ -92,6 +92,11 @@ test.beforeAll(async ({ browser }) => {
     }
   )
 
+  // Kello asennetaan ennen sivun latausta, jotta ilmoituksen pysyvyyden voi
+  // todentaa siirtämällä aikaa eteenpäin. Aika kulkee muuten normaalisti,
+  // joten hakukentän viive toimii kuten ennenkin.
+  await page.clock.install()
+
   await Promise.all([
     waitForResponse(page, 'GET', (url) =>
       url.includes(getLomakkeenHaunOsoite(lomakkeenAvain))
@@ -115,10 +120,16 @@ test('hakukohteen lisäämisen ilmoitus ei katoa itsestään', async () => {
   await expect(ilmoitus()).toHaveText('Hakukohde lisätty: Testikoulutus A')
   await expect(tilaAlue()).toHaveText('Hakukohde lisätty: Testikoulutus A')
 
-  // Aiemmin ilmoitus piilotettiin 3,5 sekunnin kuluttua. Odotetaan oikeaa
-  // aikaa, koska kellon ohjaus vaikuttaisi myös hakukentän viiveeseen.
-  // eslint-disable-next-line playwright/no-wait-for-timeout
-  await page.waitForTimeout(4500)
+  // Aiemmin ilmoitus piilotettiin 3,5 sekunnin kuluttua.
+  await page.clock.fastForward(4500)
+  // Piilotus näkyisi vasta seuraavassa piirrossa, joten odotetaan kaksi
+  // ruudunpäivitystä ennen tarkistusta.
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve))
+      )
+  )
   await expect(ilmoitus()).toBeVisible()
 })
 
@@ -170,4 +181,36 @@ test('hakukohteen poistamisesta näytetään ilmoitus', async () => {
   await expect(ilmoitus()).toHaveCount(1)
   await expect(ilmoitus()).toHaveText('Hakukohde poistettu')
   await expect(tilaAlue()).toHaveText('Hakukohde poistettu')
+})
+
+test('hakukohteen tyhjentämisestä näytetään ilmoitus', async () => {
+  // Edellisen testin jälkeen valittuna on Testikoulutus A.
+  await page.getByRole('button', { name: 'Lisää hakukohde' }).click()
+  await valitseHakukohde('Testikoulutus B')
+  await expect(ilmoitus()).toHaveText('Hakukohde lisätty: Testikoulutus B')
+
+  await page
+    .locator('#valitut-hakukohteet')
+    .getByRole('button', { name: 'Tyhjennä' })
+    .last()
+    .click()
+
+  await expect(ilmoitus()).toHaveCount(1)
+  await expect(ilmoitus()).toHaveText('Hakukohde poistettu')
+  await expect(tilaAlue()).toHaveText('Hakukohde poistettu')
+})
+
+test('hiirellä sulkeminen ei vieritä sivua hakukohdeosioon', async () => {
+  await page.evaluate(() =>
+    window.scrollTo(0, document.documentElement.scrollHeight)
+  )
+  const vieritysEnnen = await page.evaluate(() => window.scrollY)
+  expect(vieritysEnnen).toBeGreaterThan(0)
+  await expect(page.locator('#valitut-hakukohteet')).not.toBeInViewport()
+
+  await page.getByRole('button', { name: 'Sulje ilmoitus' }).click()
+
+  await expect(ilmoitus()).toHaveCount(0)
+  await expect(page.locator('#valitut-hakukohteet')).toBeFocused()
+  expect(await page.evaluate(() => window.scrollY)).toBe(vieritysEnnen)
 })
