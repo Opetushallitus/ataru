@@ -20,20 +20,27 @@
                  (:type email-job/job-definition)
                  email))
 
+(defn- get-either [m hyphen-key underscore-key]
+  (if (contains? m hyphen-key)
+    (get m hyphen-key)
+    (get m underscore-key)))
+
 (defn- send-reminder [reminder lasku job-runner]
   (let [lang (:lang reminder)
         metadata (:metadata lasku)
+        form-name (get-either metadata :form-name :form_name)
+        order-id-prefix (get-either metadata :order-id-prefix :order_id_prefix)
         email (application-email/create-decision-email
                 {:origin (:origin lasku)
                  :message (:message reminder)
-                 :form-name (get-in metadata [:form-name (keyword lang)])
+                 :form-name (get form-name (keyword lang))
                  :payment-url (url-helper/resolve-url :maksut-service.hakija-get-by-secret (:secret lasku) lang)
                  :amount (:amount lasku)
                  :vat (:vat lasku)
                  :due-date (->> (str/split (:due_date lasku) #"-")
                                 (reverse)
                                 (str/join \.))
-                 :order-id-prefix (:order-id-prefix metadata)
+                 :order-id-prefix order-id-prefix
                  :reminder true
                  :application-id (:application-id reminder)
                  :application-oid (:application-key reminder)})]
