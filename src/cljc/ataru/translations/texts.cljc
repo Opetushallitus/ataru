@@ -461,6 +461,9 @@
    :limit-reached                               {:fi "ei valittavissa"
                                                  :en "unselectable"
                                                  :sv "icke-valbar"}
+   :clear-selection                             {:fi "Tyhjennä valinta"
+                                                 :sv "Töm valet"
+                                                 :en "Clear selection"}
    :read-less                                   {:fi "Sulje ohje"
                                                  :sv "Dölj anvisning"
                                                  :en "Hide instructions"}
@@ -2579,6 +2582,12 @@
    :only-edited-hakutoiveet-unedited                         {:fi "Muokkaamattomat"
                                                               :sv "Oredigerad"
                                                               :en "Unedited"}
+   :only-payment-obligated                                   {:fi "Lukuvuosimaksuvelvolliset"
+                                                              :sv "Läsårsavgiftsskyldiga"
+                                                              :en "Obligated to pay tuition fees"}
+   :only-payment-obligated-obligated                         {:fi "Hae mahdollisesti lukuvuosimaksuvelvolliset"
+                                                              :sv "Sök läsårsavgiftsskyldiga"
+                                                              :en "Search for those obligated to pay tuition fees"}
    :active-status-active                                     {:fi "Aktiiviset"
                                                               :sv "Aktiva"
                                                               :en "Actives"}

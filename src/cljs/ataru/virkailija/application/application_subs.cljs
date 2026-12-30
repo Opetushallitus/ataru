@@ -1109,6 +1109,16 @@
       (haku/toisen-asteen-yhteishaku? (get haut selected-haku-oid)))))
 
 (re-frame/reg-sub
+  :application/toisen-asteen-haku-selected?
+  (fn [_]
+    [(re-frame/subscribe [:application/selected-haku-oid])
+     (re-frame/subscribe [:application/haut])])
+  (fn [[selected-haku-oid haut]]
+    (and
+      (some? selected-haku-oid)
+      (haku/toisen-asteen-haku? (get haut selected-haku-oid)))))
+
+(re-frame/reg-sub
   :application/kk-application-payment-haku-selected?
   (fn [_]
     [(re-frame/subscribe [:application/selected-haku-oid])

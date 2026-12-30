@@ -310,7 +310,8 @@
         filters-visible                           (r/atom false)
         rajaava-hakukohde-opened?                 (r/atom false)
         lang                                      (subscribe [:editor/virkailija-lang])
-        toisen-asteen-yhteishaku-selected?        (subscribe [:application/toisen-asteen-yhteishaku-selected?])]
+        toisen-asteen-yhteishaku-selected?        (subscribe [:application/toisen-asteen-yhteishaku-selected?])
+        toisen-asteen-haku-selected?              (subscribe [:application/toisen-asteen-haku-selected?])]
     (fn []
       (let [filters-to-include (if @kk-application-payment-required?
                                  #{:language-requirement :degree-requirement :eligibility-state :payment-obligation :kk-application-payment-obligation :kk-application-payment}
@@ -367,7 +368,11 @@
               [:div.application-handling__filter-group
                [:h3.application-handling__filter-group-heading @(subscribe [:editor/virkailija-translation :only-edited-hakutoiveet])]
                [application-filter-checkbox filters-checkboxes @(subscribe [:editor/virkailija-translation :only-edited-hakutoiveet-edited]) :only-edited-hakutoiveet :edited]
-               [application-filter-checkbox filters-checkboxes @(subscribe [:editor/virkailija-translation :only-edited-hakutoiveet-unedited]) :only-edited-hakutoiveet :unedited]]]
+               [application-filter-checkbox filters-checkboxes @(subscribe [:editor/virkailija-translation :only-edited-hakutoiveet-unedited]) :only-edited-hakutoiveet :unedited]]
+              (when @toisen-asteen-haku-selected?
+                [:div.application-handling__filter-group
+                 [:h3.application-handling__filter-group-heading @(subscribe [:editor/virkailija-translation :only-payment-obligated])]
+                 [application-filter-checkbox filters-checkboxes @(subscribe [:editor/virkailija-translation :only-payment-obligated-obligated]) :only-payment-obligated :obligated]])]
              (when (not @toisen-asteen-yhteishaku-selected?)
                [:div.application-handling__popup-column
                 [:div.application-handling__filter-group

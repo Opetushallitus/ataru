@@ -100,14 +100,27 @@
         (or (and yes? (not-empty set-automatically))
             (and no? (not= hakukohteet set-automatically))))))
 
+(defn only-payment-obligated?
+  [filters]
+  (boolean (-> filters :only-payment-obligated :obligated)))
+
 (defn person-info-needed-to-filter?
   [filters]
-  (not
-    (and
-      (-> filters :only-ssn :with-ssn)
-      (-> filters :only-ssn :without-ssn)
-      (-> filters :only-identified :identified)
-      (-> filters :only-identified :unidentified))))
+  (or
+    (only-payment-obligated? filters)
+    (not
+      (and
+        (-> filters :only-ssn :with-ssn)
+        (-> filters :only-ssn :without-ssn)
+        (-> filters :only-identified :identified)
+        (-> filters :only-identified :unidentified)))))
+
+(defn payment-obligated-by-nationality?
+  "Onko hakija mahdollisesti lukuvuosimaksuvelvollinen kansalaisuutensa perusteella,
+   eli ne joilla ei ole yhtään maksusta vapauttavaa kansalaisuutta.
+   Jos kansalaisuutta ei tiedetä, hakija otetaan mukaan."
+  [exempt-country-codes nationalities]
+  (not-any? #(contains? exempt-country-codes %) nationalities))
 
 (defn filter-applications
   [applications {:keys [selected-hakukohteet attachment-states-to-include
