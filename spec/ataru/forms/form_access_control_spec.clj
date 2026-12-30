@@ -1,11 +1,14 @@
 (ns ataru.forms.form-access-control-spec
   (:require
-    [speclj.core :refer [describe it should= should-not-be-nil tags]]
+    [speclj.core :refer [describe it should= should-not should-not-be-nil tags]]
     [ataru.organization-service.organization-service :as os]
     [ataru.forms.form-access-control :as fac]
     [ataru.forms.form-store :as form-store]
     [ataru.fixtures.form :as form-fixtures]
-    [ataru.component-data.kk-application-payment-module :refer [kk-application-payment-wrapper-key]]
+    [ataru.component-data.kk-application-payment-module :as payment-module :refer [kk-application-payment-wrapper-key]]
+    [ataru.component-data.person-info-module :refer [person-info-module
+                                                     payment-module-nationality-visibility-conditions]]
+    [ataru.util :as util]
     [ataru.tarjonta-service.mock-tarjonta-service :as mts]))
 
 (defonce session
@@ -98,6 +101,35 @@
                                   (catch Throwable e
                                     (.getMessage e)))]
           (should= "Lomakkeella test-field-id-change-form on hakemuksia." failure-reason)))))
+
+(defn- nationality-field [form]
+  (->> (util/flatten-form-fields (:content form))
+       (filter #(= "nationality" (some-> (:id %) name)))
+       first))
+
+(defn- saved-form-after-post [form]
+  (let [saved-form (atom nil)]
+    (with-redefs [fac/check-edit-authorization                 (fn [_ _ _ _ do-fn] (do-fn))
+                  form-store/create-form-or-increment-version! (fn [form _ _] (reset! saved-form form))]
+      (fac/post-form form session (mts/->MockTarjontaService) (os/->FakeOrganizationService) nil))
+    @saved-form))
+
+(describe
+  "post-form"
+  (tags :unit)
+
+  (it "Adds payment module rules to nationality when payment module has been copied to form"
+      (let [saved-form (saved-form-after-post (assoc basic-form :content [(person-info-module :onr)
+                                                                         (payment-module/kk-application-payment-module)]))]
+        (should= "onr" (:id (first (:content saved-form))))
+        (should= payment-module-nationality-visibility-conditions
+                 (:section-visibility-conditions (nationality-field saved-form)))
+        (should-not (contains? (:koodisto-source (nationality-field saved-form)) :default-option))))
+
+  (it "Does not change person info of form without payment module"
+      (let [content    [(person-info-module :onr)]
+            saved-form (saved-form-after-post (assoc basic-form :content content))]
+        (should= content (:content saved-form)))))
 
 (describe
   "upsert-kk-application-payment-module"

@@ -260,3 +260,9 @@
     :module payment-module-keyword
     :label (:section-title kk-application-payment-module-texts)
     :children [(document-choice system-metadata)]))
+
+(defn has-payment-module? [form]
+  (->> (:content form)
+       (map :id)
+       (some #(= kk-application-payment-wrapper-key %))
+       boolean))

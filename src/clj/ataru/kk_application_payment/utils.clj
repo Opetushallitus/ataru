@@ -1,6 +1,7 @@
 (ns ataru.kk-application-payment.utils
-  (:require [ataru.component-data.kk-application-payment-module :refer [kk-application-payment-module
-                                                                        kk-application-payment-wrapper-key]]
+  (:require [ataru.component-data.kk-application-payment-module :as payment-module
+             :refer [kk-application-payment-module
+                     kk-application-payment-wrapper-key]]
             [ataru.component-data.person-info-module :refer [person-info-module]]
             [ataru.config.core :refer [config]]
             [ataru.email.email-util :as email-util]
@@ -98,11 +99,7 @@
   (time-is-before-some-hakuaika-grace-period?
     haku (+ haku-update-grace-days 1) (time/now)))
 
-(defn has-payment-module? [form]
-  (->> (:content form)
-       (map :id)
-       (some #(= kk-application-payment-wrapper-key %))
-       boolean))
+(def has-payment-module? payment-module/has-payment-module?)
 
 (defn inject-payment-module-to-form [form]
   (let [sections (:content form)

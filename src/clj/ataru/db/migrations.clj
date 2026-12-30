@@ -131,3 +131,7 @@
 (defmigration
   add-harkinnanvaraisuus-rechecks "20230201150700"
   "Infinite harkinnanvaraisuus job that rechecks harkinnanvaraisuus of 2 asteen yhteishaun applikaatiot")
+(defmigration
+  add-payment-module-rules-to-person-info "20261216000000"
+  "Add rules hiding kk application payment module from Finnish citizens to forms with a copied payment module"
+  ((requiring-resolve 'ataru.db.migration-implementations/add-payment-module-rules-to-person-info)))
