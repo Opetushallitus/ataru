@@ -1711,6 +1711,10 @@ th.application__readonly-adjacent--header {
   }
 }
 
+.application__hakukohde-search-label {
+  display: block;
+}
+
 .application__search-hit-hakukohde-row-2nd-span {
   font-size: 0; 
 }
@@ -1741,11 +1745,31 @@ th.application__readonly-adjacent--header {
 
   .application__hakukohde-2nd-select {
     display: flex;
+    // Rajauspainike tasataan hakukentän kanssa, kun kentän yläpuolella on nimilappu.
+    align-items: flex-end;
     margin-top: .5rem;
+
+    // Painike keskitetään pystysuunnassa hakukentän korkeudelle.
+    &>.application__hakukohde-2nd-row__hakukohde-koulutustyyppi>div:first-child {
+      display: flex;
+      align-items: center;
+      min-height: 40px;
+    }
 
     &>.application__hakukohde-2nd-row__hakukohde {
       flex: 3;
-      height: 40px;
+      position: relative;
+
+      .application__form-text-input-in-box {
+        height: 40px;
+      }
+    }
+
+    // Hakutulokset avautuvat sisällön päälle siirtämättä rajauspainiketta.
+    .application__hakukohde-2nd-row__hakukohde-hits {
+      position: absolute;
+      top: 100%;
+      left: 0;
     }
   }
 }
