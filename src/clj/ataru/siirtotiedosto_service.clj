@@ -39,7 +39,7 @@
   (let [json (json/generate-string applications)
         stream (input-stream (.getBytes json))]
     (log/info execution-id "Saving" (count applications) "applications as json to s3 in siirtotiedosto, file count" file-count)
-    (try (.saveSiirtotiedosto client "ataru" "hakemus" additional-info execution-id file-count stream 2 (long started-at))
+    (try (.saveUniqueSiirtotiedosto client "ataru" "hakemus" additional-info execution-id file-count stream 2 (long started-at))
          {:success true
           :error-message nil}
          (catch Exception e
@@ -51,7 +51,7 @@
   (let [json (json/generate-string forms)
         stream (input-stream (.getBytes json))]
     (log/info execution-id "Saving" (count forms) "forms as json to s3 in siirtotiedosto, file count" file-count)
-    (try (.saveSiirtotiedosto client "ataru" "lomake" additional-info execution-id file-count stream 2 (long started-at))
+    (try (.saveUniqueSiirtotiedosto client "ataru" "lomake" additional-info execution-id file-count stream 2 (long started-at))
          {:success true
           :error-message nil}
          (catch Exception e

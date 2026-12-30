@@ -18,7 +18,7 @@
          [(-> config :siirtotiedostot :aws-region)
           (-> config :siirtotiedostot :s3-bucket)
           (-> config :siirtotiedostot :transferFileTargetRoleArn)]
-    (saveSiirtotiedosto [_source _category _additional-info _execution-id _file-id stream _retry-count _timestamp]
+    (saveUniqueSiirtotiedosto [_source _category _additional-info _execution-id _file-id stream _retry-count _timestamp]
       (swap! captured-payloads conj (slurp stream))
       (ObjectMetadata. "k" "documentId" ["tag"] nil 0 "v6"))))
 
@@ -50,7 +50,7 @@
                      [(-> config :siirtotiedostot :aws-region)
                       (-> config :siirtotiedostot :s3-bucket)
                       (-> config :siirtotiedostot :transferFileTargetRoleArn)]
-                     (saveSiirtotiedosto [_source category _additional-info execution-id file-id _stream _retry-count timestamp]
+                     (saveUniqueSiirtotiedosto [_source category _additional-info execution-id file-id _stream _retry-count timestamp]
                        (swap! calls conj [category execution-id file-id timestamp])
                        (ObjectMetadata. "k" "documentId" ["tag"] nil 0 "v6")))
             service-impl (CommonSiirtotiedostoService. client)]
@@ -73,7 +73,7 @@
                      [(-> config :siirtotiedostot :aws-region)
                       (-> config :siirtotiedostot :s3-bucket)
                       (-> config :siirtotiedostot :transferFileTargetRoleArn)]
-                     (saveSiirtotiedosto [_source category _additional-info _execution-id _file-id _stream _retry-count timestamp]
+                     (saveUniqueSiirtotiedosto [_source category _additional-info _execution-id _file-id _stream _retry-count timestamp]
                        (swap! calls conj [category timestamp])
                        (ObjectMetadata. "k" "documentId" ["tag"] nil 0 "v6")))
             service-impl (CommonSiirtotiedostoService. client)]
