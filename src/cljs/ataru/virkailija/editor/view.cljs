@@ -391,17 +391,21 @@
   []
   (let [id                      "toggle-allow-only-yhteishaku"
         allow-only-yhteishaut?  @(subscribe [:editor/allow-only-yhteishaut?])
-        disabled?               @(subscribe [:editor/form-locked?])]
-  [:div.editor-form__checkbox-with-label
-   [:input.editor-form__checkbox
-    {:id        id
-     :checked   (true? (boolean allow-only-yhteishaut?))
-     :type      "checkbox"
-     :disabled  disabled?
-     :on-change #(dispatch [:editor/toggle-allow-only-yhteishaut])}]
-   [:label.editor-form__checkbox-label
-    {:for id}
-    @(subscribe [:editor/virkailija-translation :only-yhteishaku])]]))
+        superuser?              @(subscribe [:editor/superuser?])
+        disabled?               (or @(subscribe [:editor/form-locked?])
+                                    (not superuser?))]
+    [:div.editor-form__checkbox-with-label
+     [:input.editor-form__checkbox
+      {:id           id
+       :data-test-id "toggle-allow-only-yhteishaku"
+       :checked      (true? (boolean allow-only-yhteishaut?))
+       :type         "checkbox"
+       :disabled     disabled?
+       :on-change    #(dispatch [:editor/toggle-allow-only-yhteishaut])}]
+     [:label.editor-form__checkbox-label
+      {:for id}
+      @(subscribe [:editor/virkailija-translation :only-yhteishaku])]]))
+
 
 (defn- lomakkeeseen-liittyy-maksutoiminto-component
   []

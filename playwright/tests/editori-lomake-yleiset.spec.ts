@@ -55,6 +55,8 @@ const haeDemoPaattyy = (page: Page) => page.getByTestId('demo-validity-end')
 const haeLinkkiDemoon = (page: Page) => page.getByTestId('demo-link')
 const haeTogglePayment = (page: Page) =>
   page.getByTestId('toggle-maksutoiminto')
+const haeToggleAllowOnlyYhteishaku = (page: Page) =>
+  page.getByTestId('toggle-allow-only-yhteishaku')
 
 test.describe('Lomake-editori Yleiset asetukset -osio', () => {
   test('Näyttää Yleiset asetukset', async () => {
@@ -92,5 +94,52 @@ test.describe('Lomake-editori Yleiset asetukset -osio', () => {
     const togglePayment = haeTogglePayment(page)
 
     await expect(togglePayment).toBeDisabled()
+  })
+
+  test('Yhteishakuvalinnan muuttamiseen tarvitsee rekisterinpitäjän oikeudet', async () => {
+    const toggleAllowOnlyYhteishaku = haeToggleAllowOnlyYhteishaku(page)
+
+    await expect(toggleAllowOnlyYhteishaku).toBeDisabled()
+  })
+
+  test('Rekisterinpitäjä voi muuttaa yhteishakuvalintaa', async ({
+    browser,
+    request,
+  }) => {
+    const superuserPage = await browser.newPage()
+    await kirjauduVirkailijanNakymaan(superuserPage, 'SUPERUSER')
+
+    const superuserLomake = await lisaaLomake(superuserPage)
+    const superuserLomakkeenAvain = unsafeFoldOption(
+      superuserLomake.lomakkeenAvain
+    )
+    const superuserLomakkeenId = unsafeFoldOption(superuserLomake.lomakkeenId)
+
+    await teeJaOdotaLomakkeenTallennusta(
+      superuserPage,
+      superuserLomakkeenId,
+      async () => {
+        const nameInput = superuserPage.getByTestId('form-name-input')
+        await nameInput.fill('Testilomake superuser')
+      }
+    )
+
+    const toggleAllowOnlyYhteishaku =
+      haeToggleAllowOnlyYhteishaku(superuserPage)
+
+    await expect(toggleAllowOnlyYhteishaku).toBeEnabled()
+    await expect(toggleAllowOnlyYhteishaku).not.toBeChecked()
+
+    await teeJaOdotaLomakkeenTallennusta(
+      superuserPage,
+      superuserLomakkeenId,
+      async () => {
+        await toggleAllowOnlyYhteishaku.click()
+      }
+    )
+    await expect(toggleAllowOnlyYhteishaku).toBeChecked()
+
+    await poistaLomake(request, superuserLomakkeenAvain)
+    await superuserPage.close()
   })
 })
