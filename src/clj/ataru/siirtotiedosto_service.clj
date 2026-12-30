@@ -64,6 +64,7 @@
                 (:error-message applications-result)
                 (:error-message forms-result))]
     (-> applications-result
+        (dissoc :form-ids)
         (assoc :success all-successful)
         (assoc :error-message error)
         (assoc :info {:applications (:total-count applications-result)
@@ -77,56 +78,65 @@
     (let [execution-id (:execution-uuid params)
           chunks-done (atom 0)
           total-count (atom 0)
+          used-form-ids (atom #{})
           changed-ids (->> (application-store/siirtotiedosto-application-ids params)
                            (map :id))
           partitions (partition applications-page-size applications-page-size nil changed-ids)]
       (log/info execution-id "Changed application ids in total: " (count changed-ids) ", partition size " applications-page-size ", partitions:" (count partitions))
       (let [chunk-results (doall (for [application-ids partitions]
-                                          (let [start (System/currentTimeMillis)
-                                                applications-chunk (application-store/siirtotiedosto-applications-for-ids application-ids)
-                                                form-ids (->> applications-chunk (map :form) distinct)
-                                                questions-by-form-id (->> (form-store/fetch-forms-with-content-by-ids form-ids)
-                                                                          (reduce (fn [m form]
-                                                                                    (assoc m (:id form) (question-util/get-hakurekisteri-toinenaste-specific-questions form)))
-                                                                                  {}))
-                                                enriched-chunk (map (fn [app]
-                                                                      (assoc app :toinenaste
-                                                                             (toinenaste-enrichment/enrich-with-toinenaste
-                                                                               app (get questions-by-form-id (:form app)))))
-                                                                    applications-chunk)
-                                                {:keys [success error-message]} (save-applications-to-s3 siirtotiedosto-client enriched-chunk execution-id (inc @chunks-done) (or (:haku-oid params) ""))]
-                                            (log/info execution-id "Applications-chunk" (str (swap! chunks-done inc) "/" (count partitions))
-                                                      "complete, took" (- (System/currentTimeMillis) start) ", success " success)
-                                            (when success (swap! total-count (fn [acc amt] (+ acc amt)) (count application-ids)))
-                                            {:success success
-                                              :error-message error-message})))]
+                                   (let [start (System/currentTimeMillis)
+                                         applications-chunk (application-store/siirtotiedosto-applications-for-ids application-ids)
+                                         form-ids (->> applications-chunk (keep :form) distinct)
+                                         questions-by-form-id (->> (if (seq form-ids)
+                                                                     (form-store/fetch-forms-with-content-by-ids form-ids)
+                                                                     [])
+                                                                   (reduce (fn [m form]
+                                                                             (assoc m (:id form) (question-util/get-hakurekisteri-toinenaste-specific-questions form)))
+                                                                           {}))
+                                         enriched-chunk (map (fn [app]
+                                                               (assoc app :toinenaste
+                                                                      (toinenaste-enrichment/enrich-with-toinenaste
+                                                                        app (get questions-by-form-id (:form app)))))
+                                                             applications-chunk)
+                                         {:keys [success error-message]} (save-applications-to-s3 siirtotiedosto-client enriched-chunk execution-id (inc @chunks-done) (or (:haku-oid params) ""))]
+                                     (log/info execution-id "Applications-chunk" (str (swap! chunks-done inc) "/" (count partitions))
+                                               "complete, took" (- (System/currentTimeMillis) start) ", success " success)
+                                     (when success
+                                       (swap! total-count (fn [acc amt] (+ acc amt)) (count application-ids))
+                                       (swap! used-form-ids into form-ids))
+                                     {:success success
+                                      :error-message error-message})))]
         (log/info execution-id "application-chunk results" chunk-results)
         (-> params
             (assoc :success (every? boolean (map :success chunk-results)))
             (assoc :error-message (first (filter #(some? %) (map :error-message chunk-results))))
-            (assoc :total-count @total-count)))))
+            (assoc :total-count @total-count)
+            (assoc :form-ids (vec (sort @used-form-ids)))))))
 
   (siirtotiedosto-forms
     [_ params]
     (let [execution-id (:execution-uuid params)
           chunks-done (atom 0)
           total-count (atom 0)
-          changed-ids (->> (form-store/siirtotiedosto-form-ids params)
-                           (map :id))
-          partitions (partition forms-page-size forms-page-size nil changed-ids)]
-      (log/info execution-id "Changed form ids in total: " (count changed-ids) ", partition size " forms-page-size ", partitions:" (count partitions))
+          form-ids-to-save (if (contains? params :form-ids)
+                             (->> (:form-ids params) (keep identity) distinct)
+                             (->> (form-store/siirtotiedosto-form-ids params)
+                                  (map :id)))
+          partitions (partition forms-page-size forms-page-size nil form-ids-to-save)]
+      (log/info execution-id "Form ids to save in total: " (count form-ids-to-save) ", partition size " forms-page-size ", partitions:" (count partitions))
       (let [chunk-results (doall (for [form-ids partitions]
-                                    (let [start (System/currentTimeMillis)
-                                          forms-chunk (form-store/fetch-forms-by-ids form-ids)
-                                          haku-oid (:haku-oid params)
-                                          {:keys [success error-message]} (save-forms-to-s3 siirtotiedosto-client forms-chunk execution-id (inc @chunks-done) (or haku-oid ""))]
-                                      (log/info execution-id "Forms-chunk" (str (swap! chunks-done inc) "/" (count partitions))
-                                                "complete, took" (- (System/currentTimeMillis) start) ", success " success)
-                                      (when success (swap! total-count (fn [acc amt] (+ acc amt)) (count form-ids)))
-                                      {:success success
-                                       :error-message error-message})))]
+                                   (let [start (System/currentTimeMillis)
+                                         forms-chunk (form-store/fetch-forms-by-ids form-ids)
+                                         haku-oid (:haku-oid params)
+                                         {:keys [success error-message]} (save-forms-to-s3 siirtotiedosto-client forms-chunk execution-id (inc @chunks-done) (or haku-oid ""))]
+                                     (log/info execution-id "Forms-chunk" (str (swap! chunks-done inc) "/" (count partitions))
+                                               "complete, took" (- (System/currentTimeMillis) start) ", success " success)
+                                     (when success (swap! total-count (fn [acc amt] (+ acc amt)) (count form-ids)))
+                                     {:success success
+                                      :error-message error-message})))]
         (log/info execution-id "form-chunk results" chunk-results)
         (-> params
+            (dissoc :form-ids)
             (assoc :success (every? boolean (map :success chunk-results)))
             (assoc :error-message (first (filter #(some? %) (map :error-message chunk-results))))
             (assoc :total-count @total-count)))))
@@ -134,8 +144,11 @@
   (siirtotiedosto-everything
     [this params]
     (let [applications-result (siirtotiedosto-applications this params)
-          forms-result        (siirtotiedosto-forms this params)]
+          forms-result        (if (:success applications-result)
+                                (siirtotiedosto-forms this (assoc params :form-ids (:form-ids applications-result)))
+                                {:success false :error-message nil :total-count 0})]
       (combine-results applications-result forms-result)))
+
 
   (create-next-siirtotiedosto
     [this]

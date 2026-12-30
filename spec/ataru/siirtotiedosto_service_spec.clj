@@ -277,3 +277,66 @@
         ;; with the expected shape (single-key fields per urheilija-fields-with-single-key):
         (should-not-be-nil lukio)
         (should-not-be-nil amm))))
+
+(describe "siirtotiedosto-everything form selection"
+  (tags :unit)
+
+  (it "exports only the distinct form versions referenced by exported applications without querying siirtotiedosto-form-ids"
+      (let [captured-calls   (atom [])
+            mock-client      (proxy [SiirtotiedostoPalvelu]
+                                    [(-> config :siirtotiedostot :aws-region)
+                                     (-> config :siirtotiedostot :s3-bucket)
+                                     (-> config :siirtotiedostot :transferFileTargetRoleArn)]
+                               (saveSiirtotiedosto [_ entity-type _ _ _ stream _]
+                                 (swap! captured-calls conj {:entity-type entity-type
+                                                             :payload     (json/parse-string (slurp stream) true)})
+                                 (ObjectMetadata. "k" "documentId" ["tag"] nil 0 "v6")))
+            service-impl     (CommonSiirtotiedostoService. mock-client)
+            apps             [(assoc test-app :hakemusOid "h1" :form 42)
+                              (assoc test-app :hakemusOid "h2" :form 42)
+                              (assoc test-app :hakemusOid "h3" :form 99)]
+            fetched-form-ids (atom [])]
+        (with-redefs [application-store/siirtotiedosto-application-ids      (fn [_] [{:id 1} {:id 2} {:id 3}])
+                      application-store/siirtotiedosto-applications-for-ids (fn [_] apps)
+                      form-store/fetch-forms-with-content-by-ids            (fn [_] [{:id 42 :content (:content test-form)}
+                                                                                     {:id 99 :content (:content test-form)}])
+                      form-store/siirtotiedosto-form-ids                    (fn [_] (throw (RuntimeException. "Should not query siirtotiedosto-form-ids during siirtotiedosto-everything")))
+                      form-store/fetch-forms-by-ids                         (fn [ids]
+                                                                              (swap! fetched-form-ids conj (vec ids))
+                                                                              [{:id 42 :key "f42"}
+                                                                               {:id 99 :key "f99"}])]
+          (let [result (service/siirtotiedosto-everything service-impl {:execution-uuid "exec-1"})]
+            (should= true (:success result))
+            (should= {:applications 3 :forms 2} (:info result))
+            (should-be-nil (:form-ids result))
+            (should= [[42 99]] @fetched-form-ids)
+            (should= ["hakemus" "lomake"] (mapv :entity-type @captured-calls))
+            (should= [42 99] (mapv :id (:payload (second @captured-calls))))))))
+
+  (it "exports 0 forms and writes no S3 files when there are 0 changed applications"
+      (let [captured     (atom [])
+            service-impl (CommonSiirtotiedostoService. (make-capturing-client captured))]
+        (with-redefs [application-store/siirtotiedosto-application-ids (fn [_] [])
+                      form-store/siirtotiedosto-form-ids               (fn [_] (throw (RuntimeException. "Should not query siirtotiedosto-form-ids")))
+                      form-store/fetch-forms-by-ids                    (fn [_] (throw (RuntimeException. "Should not fetch forms when empty")))]
+          (let [result (service/siirtotiedosto-everything service-impl {:execution-uuid "exec-empty"})]
+            (should= true (:success result))
+            (should= {:applications 0 :forms 0} (:info result))
+            (should= [] @captured)))))
+
+  (it "skips form export when application export fails"
+      (let [failing-client (proxy [SiirtotiedostoPalvelu]
+                                  [(-> config :siirtotiedostot :aws-region)
+                                   (-> config :siirtotiedostot :s3-bucket)
+                                   (-> config :siirtotiedostot :transferFileTargetRoleArn)]
+                             (saveSiirtotiedosto [_ _ _ _ _ _ _]
+                               (throw (RuntimeException. "S3 down"))))
+            service-impl   (CommonSiirtotiedostoService. failing-client)]
+        (with-redefs [application-store/siirtotiedosto-application-ids      (fn [_] [{:id 1}])
+                      application-store/siirtotiedosto-applications-for-ids (fn [_] [test-app])
+                      form-store/fetch-forms-with-content-by-ids            (fn [_] [test-form])
+                      form-store/fetch-forms-by-ids                         (fn [_] (throw (RuntimeException. "Should not fetch forms after application failure")))]
+          (let [result (service/siirtotiedosto-everything service-impl {:execution-uuid "exec-fail"})]
+            (should= false (:success result))
+            (should= "S3 down" (:error-message result))
+            (should= {:applications 0 :forms 0} (:info result)))))))

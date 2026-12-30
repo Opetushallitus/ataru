@@ -78,15 +78,16 @@ FROM forms
 WHERE id in (:ids);
 
 -- name: yesql-get-siirtotiedosto-form-ids
-SELECT
-    id
-FROM forms f
+SELECT  DISTINCT
+    la.form_id AS id
+FROM latest_applications la
 WHERE
-    f.created_time >= :window_start::timestamptz
+    la.modified_time >= :window_start::timestamptz
   AND
-    f.created_time <= :window_end::timestamptz
-ORDER BY f.id;
-
+    la.modified_time <= :window_end::timestamptz
+  AND
+    la.form_id IS NOT NULL
+  ORDER BY id;
 -- name: yesql-fetch-latest-version-by-id
 SELECT
   f.id,
