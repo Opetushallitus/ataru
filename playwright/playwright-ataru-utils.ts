@@ -803,7 +803,7 @@ export const fillAndSubmitQuestionGroupApplication = async (
   await selectNth(14, '1')
   await page
     .locator(
-      '.application__form-dropdown-followups .application__add-question-group-row a'
+      '.application__form-dropdown-followups .application__add-question-group-row button'
     )
     .first()
     .click()
