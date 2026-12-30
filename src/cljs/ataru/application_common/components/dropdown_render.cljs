@@ -134,6 +134,11 @@
                              ([{:keys [sync?]}]
                               (when-not (or disabled? (:expanded? (current-state)))
                                 (on-query-change nil)
+                                ;; Kohdistus valittuun vaihtoehtoon, jotta
+                                ;; ruudunlukija kertoo avattaessa nykyisen
+                                ;; valinnan avaustavasta riippumatta.
+                                (when-let [selected-index (:selected-index (current-state))]
+                                  (set-active-index selected-index))
                                 (let [event [:application-components/expand-dropdown
                                              {:dropdown-id dropdown-id}]]
                                   (if sync?
@@ -189,8 +194,12 @@
         on-option-click   (fn on-option-click [value]
                              (on-change value)
                              (close-keeping-focus! @input-ref))
+        ;; Kohdistus nollataan, koska avattaessa se asetetaan valittuun
+        ;; vaihtoehtoon: muuten Enter valitsisi juuri tyhjennetyn arvon
+        ;; uudelleen ja nuoli alas jatkaisi vanhasta kohdasta.
         clear-value       (fn clear-value []
-                             (on-change ""))
+                             (on-change "")
+                             (set-active-index nil))
         on-input-key-down (keyboard/make-on-input-key-down
                              {:dropdown-id       dropdown-id
                               :current-state     current-state

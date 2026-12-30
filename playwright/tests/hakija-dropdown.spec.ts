@@ -654,6 +654,75 @@ test.describe('Työpöytänäkymä', () => {
       .toBe(true)
   })
 
+  test('valitun vaihtoehdon nimessä kerrotaan ruudunlukijalle, että se on valittu', async ({
+    page,
+  }) => {
+    const listbox = await getListbox(page)
+    await getCombobox(page).click()
+    await getOption(listbox, 'Ruotsi').click()
+    await expect(listbox).toBeHidden()
+
+    await getCombobox(page).click()
+    await expect(listbox).toBeVisible()
+    await expect(getOption(listbox, 'Ruotsi')).toHaveAccessibleName(
+      'Ruotsi (valittu)'
+    )
+    await expect(getOption(listbox, 'Ruotsi')).toHaveAttribute(
+      'aria-selected',
+      'true'
+    )
+    await expect(listbox.getByRole('option', { name: /valittu/ })).toHaveCount(
+      1
+    )
+  })
+
+  test('hiirellä avattaessa kohdistus on valitussa vaihtoehdossa', async ({
+    page,
+  }) => {
+    const listbox = await getListbox(page)
+    await getCombobox(page).click()
+    await getOption(listbox, 'Ruotsi').click()
+    await expect(listbox).toBeHidden()
+
+    await getCombobox(page).click()
+    await expect(listbox).toBeVisible()
+    await waitForActiveOption(page, 'Ruotsi')
+
+    await getCombobox(page).press('Escape')
+    await expect(listbox).toBeHidden()
+    await getTriggerButton(page).click()
+    await expect(listbox).toBeVisible()
+    await waitForActiveOption(page, 'Ruotsi')
+  })
+
+  test('hiirellä avattaessa ilman valintaa kohdistusta ei ole', async ({
+    page,
+  }) => {
+    await getCombobox(page).click()
+    await expect(await getListbox(page)).toBeVisible()
+    await waitForNoActiveOption(page)
+  })
+
+  test('tyhjennyksen jälkeen Enter ei valitse tyhjennettyä vaihtoehtoa uudelleen', async ({
+    page,
+  }) => {
+    const listbox = await getListbox(page)
+    await getCombobox(page).click()
+    await getOption(listbox, 'Ruotsi').click()
+    await expect(listbox).toBeHidden()
+
+    await getCombobox(page).click()
+    await waitForActiveOption(page, 'Ruotsi')
+    await getClearButton(page).click()
+    await expect(getCombobox(page)).toHaveValue('')
+    await waitForNoActiveOption(page)
+    await expect(getCombobox(page)).toBeFocused()
+    await expect(listbox).toBeVisible()
+
+    await page.keyboard.press('Enter')
+    await expect(getCombobox(page)).toHaveValue('')
+  })
+
   test('"Ei hakutuloksia" -rivi ei ole valittavissa', async ({ page }) => {
     await getCombobox(page).fill('ei osumaa xyz')
     const listbox = await getListbox(page)
