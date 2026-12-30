@@ -200,17 +200,28 @@ test('hakukohteen tyhjentämisestä näytetään ilmoitus', async () => {
   await expect(tilaAlue()).toHaveText('Hakukohde poistettu')
 })
 
-test('hiirellä sulkeminen ei vieritä sivua hakukohdeosioon', async () => {
-  await page.evaluate(() =>
-    window.scrollTo(0, document.documentElement.scrollHeight)
-  )
-  const vieritysEnnen = await page.evaluate(() => window.scrollY)
-  expect(vieritysEnnen).toBeGreaterThan(0)
+test('hiirellä sulkeminen jättää fokuksen täytettävään kenttään', async () => {
+  // Hakija täyttää lomakkeen alaosan kenttää kaukana hakukohdeosiosta.
+  const kentta = page.getByRole('textbox').last()
+  await kentta.focus()
   await expect(page.locator('#valitut-hakukohteet')).not.toBeInViewport()
+  const vieritysEnnen = await page.evaluate(() => window.scrollY)
 
   await page.getByRole('button', { name: 'Sulje ilmoitus' }).click()
 
   await expect(ilmoitus()).toHaveCount(0)
-  await expect(page.locator('#valitut-hakukohteet')).toBeFocused()
+  await expect(kentta).toBeFocused()
   expect(await page.evaluate(() => window.scrollY)).toBe(vieritysEnnen)
+
+  // Sarkain jatkaa kentästä eteenpäin eikä hyppää hakukohdeosioon.
+  await page.keyboard.press('Tab')
+  await expect(page.locator('#valitut-hakukohteet')).not.toBeInViewport()
+  expect(
+    await page.evaluate(
+      () =>
+        document
+          .getElementById('valitut-hakukohteet')
+          ?.contains(document.activeElement) ?? false
+    )
+  ).toBe(false)
 })

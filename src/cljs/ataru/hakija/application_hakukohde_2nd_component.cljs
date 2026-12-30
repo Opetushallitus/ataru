@@ -265,17 +265,17 @@
         [:button.application__toast-message-close
          {:type       "button"
           :aria-label (translations/get-hakija-translation :close-notification lang)
-          ;; Painike poistuu sulkemisen jälkeen, joten fokus siirretään
-          ;; valittuihin hakukohteisiin, ettei se putoa sivun alkuun.
-          ;; Hiirellä ilmoituksen voi sulkea kaukana hakukohdeosiosta, joten
-          ;; silloin sivua ei vieritetä. Näppäimistöllä sulkiessa (detail on
-          ;; 0) lista vieritetään näkyviin ja fokuskehys näytetään.
+          ;; Hiiren painallus ei vie fokusta painikkeelle, joten fokus jää
+          ;; kenttään, jota hakija oli täyttämässä, ja sarkain jatkaa siitä.
+          :on-mouse-down #(.preventDefault %)
+          ;; Näppäimistöllä suljettaessa (detail on 0) painike poistuu
+          ;; fokuksen alta, joten fokus siirretään valittuihin hakukohteisiin,
+          ;; ettei se putoa sivun alkuun.
           :on-click   (fn [e]
-                        (let [nappaimisto? (zero? (.-detail e))]
-                          (dispatch [:application/hide-hakukohde-ilmoitus])
+                        (dispatch [:application/hide-hakukohde-ilmoitus])
+                        (when (zero? (.-detail e))
                           (.focus (.getElementById js/document "valitut-hakukohteet")
-                                  #js {:preventScroll (not nappaimisto?)
-                                       :focusVisible  nappaimisto?})))}
+                                  #js {:focusVisible true})))}
          [:i.zmdi.zmdi-close {:aria-hidden true}]]])]))
 
 (defn hakukohteet
