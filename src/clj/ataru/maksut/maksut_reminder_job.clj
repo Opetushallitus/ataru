@@ -8,6 +8,7 @@
             [ataru.email.application-email :as application-email]
             [ataru.maksut.maksut-protocol :as maksut-protocol]
             [ataru.maksut.maksut-store :as maksut-store]
+            [ataru.maksut.maksut-util :as maksut-util]
             [clojure.java.jdbc :as jdbc]
             [clojure.string :as str]
             [taoensso.timbre :as log]))
@@ -23,13 +24,14 @@
 (defn- send-reminder [reminder lasku job-runner]
   (let [lang (:lang reminder)
         metadata (:metadata lasku)
+        {:keys [amount vat]} (maksut-util/lasku-totals lasku)
         email (application-email/create-decision-email
                 {:origin (:origin lasku)
                  :message (:message reminder)
                  :form-name (get-in metadata [:form-name (keyword lang)])
                  :payment-url (url-helper/resolve-url :maksut-service.hakija-get-by-secret (:secret lasku) lang)
-                 :amount (:amount lasku)
-                 :vat (:vat lasku)
+                 :amount amount
+                 :vat vat
                  :due-date (->> (str/split (:due_date lasku) #"-")
                                 (reverse)
                                 (str/join \.))
@@ -58,10 +60,28 @@
       (maksut-store/set-reminder-handled (:id reminder) (name (:status lasku))))
     (log/warn "No invoice found for " reminder)))
 
-(defn handler [_ job-runner]
-  (let [payment-reminders (maksut-store/get-payment-reminders)]
-    (doseq [reminder payment-reminders]
-      (handle-reminder reminder job-runner))))
+(defn- try-handle-reminder
+  "Palauttaa poikkeuksen, jos muistutuksen käsittely epäonnistui, muuten nil."
+  [reminder job-runner]
+  (try
+    (handle-reminder reminder job-runner)
+    nil
+    (catch InterruptedException e
+      (throw e))
+    (catch Exception e
+      (log/error e "Handling reminder failed for payment" (:order-id reminder) ", reminder id" (:id reminder))
+      e)))
+
+(defn handler
+  "Yhden muistutuksen virhe ei estä muiden käsittelyä. Jos jokin epäonnistui, heitetään lopuksi
+   poikkeus, jotta jobi yritetään uudelleen. Jo käsitellyt muistutukset eivät tule uudelleen käsittelyyn."
+  [_ job-runner]
+  (let [payment-reminders (maksut-store/get-payment-reminders)
+        failures          (doall (keep #(try-handle-reminder % job-runner) payment-reminders))]
+    (when (seq failures)
+      (throw (ex-info (str "Handling " (count failures) " of " (count payment-reminders) " payment reminders failed")
+                      {}
+                      (first failures))))))
 
 (def job-cron (get-in config [:jobs :payment-reminder-cron]))
 
