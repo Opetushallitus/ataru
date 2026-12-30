@@ -461,6 +461,9 @@
    :limit-reached                               {:fi "ei valittavissa"
                                                  :en "unselectable"
                                                  :sv "icke-valbar"}
+   :clear-selection                             {:fi "Tyhjennä valinta"
+                                                 :sv "Töm valet"
+                                                 :en "Clear selection"}
    :read-less                                   {:fi "Sulje ohje"
                                                  :sv "Dölj anvisning"
                                                  :en "Hide instructions"}

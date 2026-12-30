@@ -3,6 +3,7 @@
             [yesql.core :as sql]))
 
 (declare yesql-migration-get-forms-query)
+(declare yesql-migration-get-latest-form-keys-with-payment-module)
 (sql/defqueries "sql/migration-form-queries.sql")
 
 ; Legacy migration form queries
@@ -11,3 +12,6 @@
                                                 :query_type                   "ALL"}))
 
 ; End legacy queries
+
+(defn get-latest-form-keys-with-payment-module []
+  (map :key (db/exec :db yesql-migration-get-latest-form-keys-with-payment-module {})))
