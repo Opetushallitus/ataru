@@ -703,6 +703,26 @@ test.describe('Työpöytänäkymä', () => {
     await waitForNoActiveOption(page)
   })
 
+  test('tyhjennyksen jälkeen Enter ei valitse tyhjennettyä vaihtoehtoa uudelleen', async ({
+    page,
+  }) => {
+    const listbox = await getListbox(page)
+    await getCombobox(page).click()
+    await getOption(listbox, 'Ruotsi').click()
+    await expect(listbox).toBeHidden()
+
+    await getCombobox(page).click()
+    await waitForActiveOption(page, 'Ruotsi')
+    await getClearButton(page).click()
+    await expect(getCombobox(page)).toHaveValue('')
+    await waitForNoActiveOption(page)
+    await expect(getCombobox(page)).toBeFocused()
+    await expect(listbox).toBeVisible()
+
+    await page.keyboard.press('Enter')
+    await expect(getCombobox(page)).toHaveValue('')
+  })
+
   test('"Ei hakutuloksia" -rivi ei ole valittavissa', async ({ page }) => {
     await getCombobox(page).fill('ei osumaa xyz')
     const listbox = await getListbox(page)

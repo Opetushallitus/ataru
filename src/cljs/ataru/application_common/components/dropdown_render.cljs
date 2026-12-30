@@ -194,8 +194,12 @@
         on-option-click   (fn on-option-click [value]
                              (on-change value)
                              (close-keeping-focus! @input-ref))
+        ;; Kohdistus nollataan, koska avattaessa se asetetaan valittuun
+        ;; vaihtoehtoon: muuten Enter valitsisi juuri tyhjennetyn arvon
+        ;; uudelleen ja nuoli alas jatkaisi vanhasta kohdasta.
         clear-value       (fn clear-value []
-                             (on-change ""))
+                             (on-change "")
+                             (set-active-index nil))
         on-input-key-down (keyboard/make-on-input-key-down
                              {:dropdown-id       dropdown-id
                               :current-state     current-state
