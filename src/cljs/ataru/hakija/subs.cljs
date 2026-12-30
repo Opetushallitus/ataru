@@ -964,19 +964,9 @@
         element))))
 
 (re-frame/reg-sub
- :application/hakukohde-lisatty-toast
+ :application/hakukohde-ilmoitus
  (fn [db _]
-   (:hakukohde-lisatty-toast db)))
-
-(re-frame/reg-sub
- :application/hakukohde-poistettu-toast
- (fn [db _]
-   (:hakukohde-poistettu-toast db)))
-
-(re-frame/reg-sub
- :application/hakukohde-siirretty-alert
- (fn [db _]
-   (:hakukohde-siirretty-alert db)))
+   (:hakukohde-ilmoitus db)))
 
 (re-frame/reg-sub
   :application/nationality-values

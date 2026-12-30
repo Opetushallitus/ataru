@@ -1596,18 +1596,42 @@ th.application__readonly-adjacent--header {
   border-radius: 8px;
   box-shadow: 0 0 10px rgba(0, 0, 0, 0.2);
   z-index: 1;
-  display: block;
-  animation: fadein 0.5s, fadeout 0.5s 4.0s; /* Fade in for 0.5s, then fade out after 2.5s */
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  box-sizing: border-box;
+  animation: fadein 0.5s;
+}
+
+.application__toast-message-close {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: @white;
+  font-size: 20px;
+  cursor: pointer;
+
+  &:hover {
+    background-color: @primary-green-900;
+  }
+
+  &:focus-visible {
+    .accessible-focus-ring();
+  }
 }
 
 @keyframes fadein {
   from {bottom: 0; opacity: 0;}
   to {bottom: 30px; opacity: 1;}
-}
-
-@keyframes fadeout {
-  from {bottom: 30px; opacity: 1;}
-  to {bottom: 0; opacity: 0;}
 }
 
 .application__hakukohde-2nd-row {
