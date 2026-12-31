@@ -443,25 +443,189 @@
                 [submit-notification submit-notification-hidden? demo?])))
           (when (not @feedback-hidden?) [feedback-form feedback-hidden?])])])))
 
-(defn- modal-info-element-overlay-inner
+(def ^:private focusable-selector
+  "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])")
+
+(defn- trap-tab-key!
+  "Pitää sarkaimella liikkumisen dialogin sisällä: viimeisestä
+  elementistä siirrytään ensimmäiseen ja ensimmäisestä taaksepäin
+  viimeiseen. Jos fokus on dialogin ulkopuolella, se siirretään dialogin
+  ensimmäiseen (taaksepäin viimeiseen) elementtiin."
+  [e container]
+  (let [elements (array-seq (.querySelectorAll container focusable-selector))
+        first-el (first elements)
+        last-el  (last elements)
+        active   (.-activeElement js/document)]
+    (cond
+      (empty? elements)
+      (.preventDefault e)
+
+      (not (.contains container active))
+      (do (.preventDefault e)
+          (.focus (if (.-shiftKey e) last-el first-el)))
+
+      (and (.-shiftKey e) (= active first-el))
+      (do (.preventDefault e)
+          (.focus last-el))
+
+      (and (not (.-shiftKey e)) (= active last-el))
+      (do (.preventDefault e)
+          (.focus first-el)))))
+
+(defn- question-focus-target
+  "Kysymys, jonka vastaus avasi infotekstin: valittu vaihtoehto tai
+  kysymyksen oma kenttä."
   [field]
-  (let [modal-hidden (r/atom false)]
-    (fn []
-      (let [languages              (subscribe [:application/default-languages])
-            application-identifier (subscribe [:application/application-identifier])
-            header                 (util/non-blank-val (:label field) @languages)
-            text                   (util/non-blank-val (:text field) @languages)
-            button-text            (util/non-blank-val (:button-text field) @languages)]
-        (when (and field (not @modal-hidden))
-          [:div.application__notification-overlay
-           [:div.application__notification-container
-            [:h1.application__notification-title
-             (when (not-empty header)
-               header)]
-            [markdown-paragraph text (-> field :params :info-text-collapse) @application-identifier]
-            [:button.application__notification-button.application__notification-button--enabled
-             {:on-click #(reset! modal-hidden true)}
-             button-text]]])))))
+  (when-let [parent-id (:followup-of field)]
+    ;; Vaihtoehtojen nimi on muotoa <kysymyksen id>-default tai
+    ;; kysymysryhmässä <kysymyksen id>-<rivin indeksi>.
+    (let [name-pattern (re-pattern (str "^" (gstring/regExpEscape parent-id) "-(default|\\d+)$"))]
+      (or (some #(when (re-matches name-pattern (.-name %)) %)
+                (array-seq (.querySelectorAll js/document "input:checked")))
+          (.getElementById js/document parent-id)))))
+
+(defn- text-entry?
+  "Onko elementti kenttä, johon hakija kirjoittaa tekstiä. Pudotusvalikon
+  hakukenttä (combobox) ei ole: siinä vastaus valitaan listasta, joten
+  kohdistus siirretään dialogiin heti."
+  [el]
+  (and (some? el)
+       (not= "combobox" (.getAttribute el "role"))
+       (or (= "TEXTAREA" (.-tagName el))
+           (and (= "INPUT" (.-tagName el))
+                (not (contains? #{"radio" "checkbox" "button" "submit" "reset" "file" "image"}
+                                (.-type el)))))))
+
+(defn- modal-info-element-overlay-inner
+  "Koko ruudun infoteksti modaalisena dialogina. Avautuessa fokus siirtyy
+  dialogin painikkeeseen ja pysyy dialogissa, kunnes hakija sulkee sen
+  painikkeella tai Esc-näppäimellä. Suljettaessa fokus palaa siihen
+  elementtiin, jossa se oli dialogin avautuessa (yleensä valintanappi,
+  jonka valinta avasi dialogin). Jos fokus ei ollut missään (dialogi näkyi
+  jo sivun latautuessa tai selain ei kohdista valintanappia klikattaessa),
+  fokus siirretään kysymykseen, jonka vastaus avasi dialogin.
+
+  Jos dialogi avautuu hakijan kirjoittaessa tekstikenttään, fokus siirtyy
+  dialogiin vasta, kun hakija poistuu kentästä. Muuten dialogi keskeyttäisi
+  kirjoittamisen heti ensimmäisen ehdon täyttävän merkin jälkeen, eikä
+  esimerkiksi ikää 17 voisi kirjoittaa, jos alle 15 avaa dialogin. Jos ehto
+  lakkaa täyttymästä kesken kirjoittamisen, dialogi poistuu fokusta
+  siirtämättä."
+  [field]
+  (let [modal-hidden   (r/atom false)
+        mounted?       (atom false)
+        container-ref  (atom nil)
+        button-ref     (atom nil)
+        previous-focus (atom nil)
+        trap-started?  (atom false)
+        ;; Näppäinkuuntelija tallennetaan, jotta stop-trap! voi poistaa sen:
+        ;; kuuntelija määritellään vasta close!:n jälkeen, koska se kutsuu
+        ;; close!:a.
+        key-listener   (atom nil)
+        ;; Tekstikenttä, josta poistumista odotetaan ennen fokuksen siirtoa.
+        waiting-blur   (atom nil)
+        ;; Fokus palautetaan dialogiin, jos se päätyy muuten sen
+        ;; ulkopuolelle (esim. hiirellä taustaa klikattua ja sarkainta
+        ;; painettua).
+        on-focus-in    (fn [e]
+                         (when-let [container @container-ref]
+                           (when-not (.contains container (.-target e))
+                             (some-> @button-ref .focus))))
+        ;; Fokus siirretään vasta renderöinnin jälkeen. Muuten tekstikentän
+        ;; blur tallentaisi kentän edellisen renderöinnin arvon juuri
+        ;; kirjoitetun arvon päälle.
+        start-trap!    (fn []
+                         (r/after-render
+                           (fn []
+                             (when (and @mounted?
+                                        (not @modal-hidden)
+                                        (not @trap-started?))
+                               (reset! trap-started? true)
+                               (.addEventListener js/document "focusin" on-focus-in)
+                               ;; Sarkaimella fokus on voinut jo siirtyä
+                               ;; dialogin linkkiin, jolloin sitä ei siirretä.
+                               (when-not (some-> @container-ref (.contains (.-activeElement js/document)))
+                                 (some-> @button-ref .focus))))))
+        on-text-blur   (fn on-text-blur [_]
+                         ;; Ikkunan vaihtuessa kenttä saa blurin, mutta pysyy
+                         ;; aktiivisena elementtinä. Silloin jäädään odottamaan.
+                         (when-let [el @waiting-blur]
+                           (when-not (= el (.-activeElement js/document))
+                             (.removeEventListener el "blur" on-text-blur)
+                             (reset! waiting-blur nil)
+                             (start-trap!))))
+        stop-trap!     (fn []
+                         (some-> @waiting-blur (.removeEventListener "blur" on-text-blur))
+                         (reset! waiting-blur nil)
+                         (.removeEventListener js/document "focusin" on-focus-in)
+                         (.removeEventListener js/document "keydown" @key-listener))
+        close!         (fn []
+                         (stop-trap!)
+                         (reset! modal-hidden true)
+                         (let [el @previous-focus]
+                           (some-> (if (and el
+                                            (.-isConnected el)
+                                            (not= el (.-body js/document)))
+                                     el
+                                     (question-focus-target field))
+                                   .focus)))
+        ;; Näppäimiä kuunnellaan koko dokumentista, jotta Esc ja sarkain
+        ;; toimivat myös, kun fokus on pudonnut sivun runkoon tai on vielä
+        ;; tekstikentässä.
+        on-key-down    (fn [e]
+                         (case (.-key e)
+                           "Escape" (do (.preventDefault e)
+                                        (close!))
+                           "Tab"    (trap-tab-key! e @container-ref)
+                           nil))]
+    (r/create-class
+      {:display-name "modal-info-element-overlay"
+       :component-did-mount
+       (fn [_]
+         (let [active (.-activeElement js/document)]
+           (reset! mounted? true)
+           (reset! previous-focus active)
+           (reset! key-listener on-key-down)
+           (.addEventListener js/document "keydown" on-key-down)
+           (if (text-entry? active)
+             (do (reset! waiting-blur active)
+                 (.addEventListener active "blur" on-text-blur))
+             (start-trap!))))
+       :component-will-unmount
+       (fn [_]
+         (reset! mounted? false)
+         (stop-trap!))
+       :reagent-render
+       (fn [field]
+         (let [languages              (subscribe [:application/default-languages])
+               application-identifier (subscribe [:application/application-identifier])
+               header                 (util/non-blank-val (:label field) @languages)
+               text                   (util/non-blank-val (:text field) @languages)
+               button-text            (util/non-blank-val (:button-text field) @languages)
+               header?                (not (string/blank? header))
+               title-id               (str "modal-info-element-title-" (:id field))
+               text-id                (str "modal-info-element-text-" (:id field))]
+           (when (and field (not @modal-hidden))
+             [:div.application__notification-overlay
+              [:div.application__notification-container
+               ;; Ilman otsikkoa dialogin nimenä on sen teksti.
+               (merge {:role            "alertdialog"
+                       :aria-modal      "true"
+                       :aria-labelledby (if header? title-id text-id)
+                       :ref             #(reset! container-ref %)}
+                      (when header?
+                        {:aria-describedby text-id}))
+               (when header?
+                 [:h1.application__notification-title
+                  {:id title-id}
+                  header])
+               [:div {:id text-id}
+                [markdown-paragraph text (-> field :params :info-text-collapse) @application-identifier]]
+               [:button.application__notification-button.application__notification-button--enabled
+                {:type     "button"
+                 :ref      #(reset! button-ref %)
+                 :on-click close!}
+                button-text]]])))})))
 
 (defn- ht-session-expired []
   (let [lang                       (subscribe [:application/form-language])
@@ -521,7 +685,9 @@
 (defn- modal-info-element-overlay
   []
   (when-let [field @(subscribe [:application/first-visible-modal-info-element])]
-    [modal-info-element-overlay-inner field]))
+    ;; Avain erottaa eri infotekstit, jotta kunkin dialogin tila ja
+    ;; fokuksen palautus ovat omansa.
+    ^{:key (:id field)} [modal-info-element-overlay-inner field]))
 
 (defn error-display []
   (let [error-code (subscribe [:state-query [:error :code]])
