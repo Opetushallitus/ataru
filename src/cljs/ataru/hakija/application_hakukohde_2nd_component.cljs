@@ -120,19 +120,25 @@
         active-hakukohde-selection (subscribe [:application/active-hakukohde-search])
         lang (subscribe [:application/form-language])]
     (fn []
-      [:div.application__hakukohde-2nd-row__hakukohde
-       [:input.application__form-text-input-in-box
-        {:auto-focus (> idx 0)
-         :on-change   #(do (reset! search-input (.-value (.-target %)))
-                           (dispatch [:application/hakukohde-query-change search-input idx])
-                           (dispatch [:application/set-active-hakukohde-search idx]))
-         :placeholder (translations/get-hakija-translation :search-application-options-or-education @lang)
-         :value       @search-input}]
-       (when (= idx @active-hakukohde-selection)
-         [:div.application__hakukohde-2nd-row__hakukohde-hits
-          (for [hakukohde-oid @hakukohde-hits]
-            ^{:key hakukohde-oid}
-            [search-hit-hakukohde-row hakukohde-oid idx])])])))
+      (let [input-id (str "hakukohde-haku-" idx)]
+        [:div.application__hakukohde-2nd-row__hakukohde
+         ;; Näkyvä nimilappu kertoo kentän tarkoituksen myös kirjoittamisen
+         ;; aikana, toisin kuin pelkkä placeholder.
+         [:label.application__form-field-label.application__hakukohde-search-label
+          {:for input-id}
+          (translations/get-hakija-translation :search-application-options-or-education @lang)]
+         [:input.application__form-text-input-in-box
+          {:id         input-id
+           :auto-focus (> idx 0)
+           :on-change  #(do (reset! search-input (.-value (.-target %)))
+                            (dispatch [:application/hakukohde-query-change search-input idx])
+                            (dispatch [:application/set-active-hakukohde-search idx]))
+           :value      @search-input}]
+         (when (= idx @active-hakukohde-selection)
+           [:div.application__hakukohde-2nd-row__hakukohde-hits
+            (for [hakukohde-oid @hakukohde-hits]
+              ^{:key hakukohde-oid}
+              [search-hit-hakukohde-row hakukohde-oid idx])])]))))
 
 (defn- remove-hakukohde [idx hakukohde-oid hakukohteet-count]
   (let [cannot-remove? (and (nil? hakukohde-oid) (zero? hakukohteet-count))

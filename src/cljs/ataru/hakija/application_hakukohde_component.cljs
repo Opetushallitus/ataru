@@ -328,13 +328,17 @@
            :aria-label (translations/get-hakija-translation :close-application-options @lang)
            :on-click hakukohde-search-toggle-event-handler}
           [:i.zmdi.zmdi-close.zmdi-hc-lg {:aria-hidden "true"}]]]
+        ;; Näkyvä nimilappu kertoo kentän tarkoituksen myös kirjoittamisen
+        ;; aikana, toisin kuin pelkkä placeholder.
+        [:label.application__form-field-label.application__hakukohde-search-label
+         {:for "hakukohde-search-input"}
+         (translations/get-hakija-translation :search-application-options @lang)]
         [:div.application__hakukohde-selection-search-input.application__form-text-input-box
          [:input.application__form-text-input-in-box
-          {:on-change        #(do (reset! search-input (.-value (.-target %)))
+          {:id               "hakukohde-search-input"
+           :on-change        #(do (reset! search-input (.-value (.-target %)))
                                   (dispatch [:application/hakukohde-query-change search-input]))
            :on-key-down      on-input-keydown
-           :title            (translations/get-hakija-translation :search-application-options @lang)
-           :placeholder      (translations/get-hakija-translation :search-application-options @lang)
            :value            @search-input
            :aria-controls    "hakukohde-search-results"}]
          (when (not (empty? @search-input))
