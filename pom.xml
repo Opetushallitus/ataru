@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<project xmlns="https://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="https://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
   <groupId>ataru</groupId>
   <artifactId>ataru</artifactId>
@@ -11,7 +11,7 @@
     <url>https://github.com/Opetushallitus/ataru</url>
     <connection>scm:git:git://github.com/Opetushallitus/ataru.git</connection>
     <developerConnection>scm:git:ssh://git@github.com/Opetushallitus/ataru.git</developerConnection>
-    <tag>32b896bfa10357e94a737bd2f164801e90083da6</tag>
+    <tag>ec718f70913020a2429d8294c347be9c2fd9c630</tag>
   </scm>
   <build>
     <sourceDirectory>src/clj</sourceDirectory>
@@ -99,27 +99,27 @@
       <dependency>
         <groupId>com.fasterxml.jackson.core</groupId>
         <artifactId>jackson-core</artifactId>
-        <version>2.18.10</version>
+        <version>2.18.13</version>
       </dependency>
       <dependency>
         <groupId>com.fasterxml.jackson.core</groupId>
         <artifactId>jackson-databind</artifactId>
-        <version>2.18.10</version>
+        <version>2.18.13</version>
       </dependency>
       <dependency>
         <groupId>com.fasterxml.jackson.core</groupId>
         <artifactId>jackson-annotations</artifactId>
-        <version>2.18.10</version>
+        <version>2.18.13</version>
       </dependency>
       <dependency>
         <groupId>com.fasterxml.jackson.dataformat</groupId>
         <artifactId>jackson-dataformat-cbor</artifactId>
-        <version>2.18.10</version>
+        <version>2.18.13</version>
       </dependency>
       <dependency>
         <groupId>com.fasterxml.jackson.dataformat</groupId>
         <artifactId>jackson-dataformat-smile</artifactId>
-        <version>2.18.10</version>
+        <version>2.18.13</version>
       </dependency>
       <dependency>
         <groupId>com.github.fge</groupId>
@@ -134,7 +134,7 @@
       <dependency>
         <groupId>commons-io</groupId>
         <artifactId>commons-io</artifactId>
-        <version>2.20.0</version>
+        <version>2.22.0</version>
       </dependency>
       <dependency>
         <groupId>org.apache.commons</groupId>
@@ -144,37 +144,37 @@
       <dependency>
         <groupId>org.apache.logging.log4j</groupId>
         <artifactId>log4j-api</artifactId>
-        <version>2.25.2</version>
+        <version>2.26.1</version>
       </dependency>
       <dependency>
         <groupId>org.clojure</groupId>
         <artifactId>clojure</artifactId>
-        <version>1.11.2</version>
+        <version>1.11.4</version>
       </dependency>
       <dependency>
         <groupId>org.clojure</groupId>
         <artifactId>data.json</artifactId>
-        <version>1.0.0</version>
+        <version>1.1.0</version>
       </dependency>
       <dependency>
         <groupId>org.clojure</groupId>
         <artifactId>core.memoize</artifactId>
-        <version>1.0.257</version>
+        <version>1.2.281</version>
       </dependency>
       <dependency>
         <groupId>org.clojure</groupId>
         <artifactId>clojurescript</artifactId>
-        <version>1.11.121</version>
+        <version>1.11.132</version>
       </dependency>
       <dependency>
         <groupId>org.clojure</groupId>
         <artifactId>tools.reader</artifactId>
-        <version>1.3.6</version>
+        <version>1.3.7</version>
       </dependency>
       <dependency>
         <groupId>com.cognitect</groupId>
         <artifactId>transit-clj</artifactId>
-        <version>1.0.333</version>
+        <version>1.2.372</version>
       </dependency>
       <dependency>
         <groupId>org.apache.httpcomponents</groupId>
@@ -204,7 +204,7 @@
       <dependency>
         <groupId>com.google.code.gson</groupId>
         <artifactId>gson</artifactId>
-        <version>2.10.1</version>
+        <version>2.15.0</version>
       </dependency>
       <dependency>
         <groupId>com.google.code.findbugs</groupId>
@@ -214,22 +214,22 @@
       <dependency>
         <groupId>potemkin</groupId>
         <artifactId>potemkin</artifactId>
-        <version>0.4.7</version>
+        <version>0.4.9</version>
       </dependency>
       <dependency>
         <groupId>org.slf4j</groupId>
         <artifactId>slf4j-api</artifactId>
-        <version>2.0.9</version>
+        <version>2.0.20</version>
       </dependency>
       <dependency>
         <groupId>commons-codec</groupId>
         <artifactId>commons-codec</artifactId>
-        <version>1.16.0</version>
+        <version>1.23.0</version>
       </dependency>
       <dependency>
         <groupId>commons-logging</groupId>
         <artifactId>commons-logging</artifactId>
-        <version>1.3.5</version>
+        <version>1.4.0</version>
       </dependency>
       <dependency>
         <groupId>commons-fileupload</groupId>
@@ -239,12 +239,12 @@
       <dependency>
         <groupId>riddley</groupId>
         <artifactId>riddley</artifactId>
-        <version>0.2.0</version>
+        <version>0.2.2</version>
       </dependency>
       <dependency>
         <groupId>instaparse</groupId>
         <artifactId>instaparse</artifactId>
-        <version>1.4.12</version>
+        <version>1.5.2</version>
       </dependency>
       <dependency>
         <groupId>org.mozilla</groupId>
@@ -254,7 +254,7 @@
       <dependency>
         <groupId>org.scala-lang</groupId>
         <artifactId>scala-library</artifactId>
-        <version>2.12.18</version>
+        <version>2.12.21</version>
       </dependency>
       <dependency>
         <groupId>org.scala-lang.modules</groupId>
@@ -264,7 +264,7 @@
       <dependency>
         <groupId>net.java.dev.jna</groupId>
         <artifactId>jna</artifactId>
-        <version>5.8.0</version>
+        <version>5.19.1</version>
       </dependency>
       <dependency>
         <groupId>opiskelijavalinnat-utils</groupId>
@@ -284,32 +284,37 @@
       <dependency>
         <groupId>io.undertow</groupId>
         <artifactId>undertow-core</artifactId>
-        <version>2.3.25.Final</version>
+        <version>2.3.27.Final</version>
       </dependency>
       <dependency>
         <groupId>org.apache.commons</groupId>
         <artifactId>commons-lang3</artifactId>
-        <version>3.20.0</version>
+        <version>3.22.0</version>
       </dependency>
       <dependency>
         <groupId>org.jboss.threads</groupId>
         <artifactId>jboss-threads</artifactId>
-        <version>3.5.0.Final</version>
+        <version>3.5.1.Final</version>
       </dependency>
       <dependency>
         <groupId>org.jboss.xnio</groupId>
         <artifactId>xnio-api</artifactId>
-        <version>3.8.14.Final</version>
+        <version>3.8.17.Final</version>
       </dependency>
       <dependency>
         <groupId>org.jboss.xnio</groupId>
         <artifactId>xnio-nio</artifactId>
-        <version>3.8.14.Final</version>
+        <version>3.8.17.Final</version>
       </dependency>
       <dependency>
         <groupId>org.testcontainers</groupId>
         <artifactId>testcontainers</artifactId>
-        <version>2.0.2</version>
+        <version>2.0.5</version>
+      </dependency>
+      <dependency>
+        <groupId>software.amazon.awssdk</groupId>
+        <artifactId>sts</artifactId>
+        <version>2.40.5</version>
       </dependency>
       <dependency>
         <groupId>buddy</groupId>
@@ -319,17 +324,17 @@
       <dependency>
         <groupId>org.bouncycastle</groupId>
         <artifactId>bcprov-jdk18on</artifactId>
-        <version>1.85</version>
+        <version>1.87</version>
       </dependency>
       <dependency>
         <groupId>org.bouncycastle</groupId>
         <artifactId>bcpkix-jdk18on</artifactId>
-        <version>1.85</version>
+        <version>1.87</version>
       </dependency>
       <dependency>
         <groupId>org.bouncycastle</groupId>
         <artifactId>bcutil-jdk18on</artifactId>
-        <version>1.85</version>
+        <version>1.87</version>
       </dependency>
     </dependencies>
   </dependencyManagement>
@@ -337,12 +342,12 @@
     <dependency>
       <groupId>org.clojure</groupId>
       <artifactId>clojure</artifactId>
-      <version>1.11.2</version>
+      <version>1.11.4</version>
     </dependency>
     <dependency>
       <groupId>org.clojure</groupId>
       <artifactId>clojurescript</artifactId>
-      <version>1.11.121</version>
+      <version>1.11.132</version>
       <exclusions>
         <exclusion>
           <artifactId>transit-java</artifactId>
@@ -358,7 +363,7 @@
     <dependency>
       <groupId>re-frame</groupId>
       <artifactId>re-frame</artifactId>
-      <version>1.4.3</version>
+      <version>1.4.7</version>
       <exclusions>
         <exclusion>
           <artifactId>tools.logging</artifactId>
@@ -405,7 +410,7 @@
     <dependency>
       <groupId>day8.re-frame</groupId>
       <artifactId>re-frame-10x</artifactId>
-      <version>1.9.9</version>
+      <version>1.9.10</version>
     </dependency>
     <dependency>
       <groupId>venantius</groupId>
@@ -420,27 +425,22 @@
     <dependency>
       <groupId>cljsjs</groupId>
       <artifactId>react</artifactId>
-      <version>18.2.0-1</version>
+      <version>18.3.1-1</version>
     </dependency>
     <dependency>
       <groupId>cljsjs</groupId>
       <artifactId>react-dom</artifactId>
-      <version>18.2.0-1</version>
-    </dependency>
-    <dependency>
-      <groupId>lein-doo</groupId>
-      <artifactId>lein-doo</artifactId>
-      <version>0.1.11</version>
+      <version>18.3.1-1</version>
     </dependency>
     <dependency>
       <groupId>prismatic</groupId>
       <artifactId>schema</artifactId>
-      <version>1.4.1</version>
+      <version>1.4.2</version>
     </dependency>
     <dependency>
       <groupId>com.taoensso</groupId>
       <artifactId>timbre</artifactId>
-      <version>6.5.0</version>
+      <version>6.8.0</version>
     </dependency>
     <dependency>
       <groupId>timbre-ns-pattern-level</groupId>
@@ -450,32 +450,32 @@
     <dependency>
       <groupId>org.clojure</groupId>
       <artifactId>core.match</artifactId>
-      <version>1.0.1</version>
+      <version>1.1.1</version>
     </dependency>
     <dependency>
       <groupId>metosin</groupId>
       <artifactId>schema-tools</artifactId>
-      <version>0.13.1</version>
+      <version>0.14.1</version>
     </dependency>
     <dependency>
-      <groupId>medley</groupId>
+      <groupId>dev.weavejester</groupId>
       <artifactId>medley</artifactId>
-      <version>1.4.0</version>
+      <version>1.9.0</version>
     </dependency>
     <dependency>
       <groupId>markdown-clj</groupId>
       <artifactId>markdown-clj</artifactId>
-      <version>1.12.4</version>
+      <version>1.12.16</version>
     </dependency>
     <dependency>
       <groupId>com.rpl</groupId>
       <artifactId>specter</artifactId>
-      <version>1.1.4</version>
+      <version>1.1.6</version>
     </dependency>
     <dependency>
       <groupId>compojure</groupId>
       <artifactId>compojure</artifactId>
-      <version>1.7.0</version>
+      <version>1.7.2</version>
       <exclusions>
         <exclusion>
           <artifactId>commons-io</artifactId>
@@ -486,12 +486,12 @@
     <dependency>
       <groupId>com.stuartsierra</groupId>
       <artifactId>component</artifactId>
-      <version>1.1.0</version>
+      <version>1.2.0</version>
     </dependency>
     <dependency>
       <groupId>metosin</groupId>
       <artifactId>compojure-api</artifactId>
-      <version>1.1.13</version>
+      <version>1.1.14</version>
       <exclusions>
         <exclusion>
           <artifactId>commons-io</artifactId>
@@ -502,7 +502,7 @@
     <dependency>
       <groupId>aleph</groupId>
       <artifactId>aleph</artifactId>
-      <version>0.9.11</version>
+      <version>0.9.13</version>
       <exclusions>
         <exclusion>
           <artifactId>netty-buffer</artifactId>
@@ -593,102 +593,102 @@
     <dependency>
       <groupId>io.netty</groupId>
       <artifactId>netty-buffer</artifactId>
-      <version>4.2.17.Final</version>
+      <version>4.2.22.Final</version>
     </dependency>
     <dependency>
       <groupId>io.netty</groupId>
       <artifactId>netty-codec</artifactId>
-      <version>4.2.17.Final</version>
+      <version>4.2.22.Final</version>
     </dependency>
     <dependency>
       <groupId>io.netty</groupId>
       <artifactId>netty-codec-base</artifactId>
-      <version>4.2.17.Final</version>
+      <version>4.2.22.Final</version>
     </dependency>
     <dependency>
       <groupId>io.netty</groupId>
       <artifactId>netty-codec-compression</artifactId>
-      <version>4.2.17.Final</version>
+      <version>4.2.22.Final</version>
     </dependency>
     <dependency>
       <groupId>io.netty</groupId>
       <artifactId>netty-codec-dns</artifactId>
-      <version>4.2.17.Final</version>
+      <version>4.2.22.Final</version>
     </dependency>
     <dependency>
       <groupId>io.netty</groupId>
       <artifactId>netty-codec-http</artifactId>
-      <version>4.2.17.Final</version>
+      <version>4.2.22.Final</version>
     </dependency>
     <dependency>
       <groupId>io.netty</groupId>
       <artifactId>netty-codec-http2</artifactId>
-      <version>4.2.17.Final</version>
+      <version>4.2.22.Final</version>
     </dependency>
     <dependency>
       <groupId>io.netty</groupId>
       <artifactId>netty-codec-socks</artifactId>
-      <version>4.2.17.Final</version>
+      <version>4.2.22.Final</version>
     </dependency>
     <dependency>
       <groupId>io.netty</groupId>
       <artifactId>netty-common</artifactId>
-      <version>4.2.17.Final</version>
+      <version>4.2.22.Final</version>
     </dependency>
     <dependency>
       <groupId>io.netty</groupId>
       <artifactId>netty-handler</artifactId>
-      <version>4.2.17.Final</version>
+      <version>4.2.22.Final</version>
     </dependency>
     <dependency>
       <groupId>io.netty</groupId>
       <artifactId>netty-handler-proxy</artifactId>
-      <version>4.2.17.Final</version>
+      <version>4.2.22.Final</version>
     </dependency>
     <dependency>
       <groupId>io.netty</groupId>
       <artifactId>netty-resolver</artifactId>
-      <version>4.2.17.Final</version>
+      <version>4.2.22.Final</version>
     </dependency>
     <dependency>
       <groupId>io.netty</groupId>
       <artifactId>netty-resolver-dns</artifactId>
-      <version>4.2.17.Final</version>
+      <version>4.2.22.Final</version>
     </dependency>
     <dependency>
       <groupId>io.netty</groupId>
       <artifactId>netty-resolver-dns-native-macos</artifactId>
-      <version>4.2.17.Final</version>
+      <version>4.2.22.Final</version>
     </dependency>
     <dependency>
       <groupId>io.netty</groupId>
       <artifactId>netty-transport</artifactId>
-      <version>4.2.17.Final</version>
+      <version>4.2.22.Final</version>
     </dependency>
     <dependency>
       <groupId>io.netty</groupId>
       <artifactId>netty-transport-classes-epoll</artifactId>
-      <version>4.2.17.Final</version>
+      <version>4.2.22.Final</version>
     </dependency>
     <dependency>
       <groupId>io.netty</groupId>
       <artifactId>netty-transport-classes-kqueue</artifactId>
-      <version>4.2.17.Final</version>
+      <version>4.2.22.Final</version>
     </dependency>
     <dependency>
       <groupId>io.netty</groupId>
       <artifactId>netty-transport-native-epoll</artifactId>
-      <version>4.2.17.Final</version>
+      <version>4.2.22.Final</version>
     </dependency>
     <dependency>
       <groupId>io.netty</groupId>
       <artifactId>netty-transport-native-kqueue</artifactId>
-      <version>4.2.17.Final</version>
+      <version>4.2.22.Final</version>
     </dependency>
     <dependency>
       <groupId>io.netty</groupId>
       <artifactId>netty-transport-native-unix-common</artifactId>
-      <version>4.2.17.Final</version>
+      <version>4.2.22.Final</version>
     </dependency>
     <dependency>
       <groupId>fi.vm.sade</groupId>
@@ -703,7 +703,7 @@
     <dependency>
       <groupId>clj-http</groupId>
       <artifactId>clj-http</artifactId>
-      <version>3.12.3</version>
+      <version>3.13.1</version>
       <exclusions>
         <exclusion>
           <artifactId>commons-io</artifactId>
@@ -791,7 +791,7 @@
     <dependency>
       <groupId>org.clojure</groupId>
       <artifactId>core.async</artifactId>
-      <version>1.6.681</version>
+      <version>1.9.865</version>
     </dependency>
     <dependency>
       <groupId>org.clojure</groupId>
@@ -806,7 +806,7 @@
     <dependency>
       <groupId>org.postgresql</groupId>
       <artifactId>postgresql</artifactId>
-      <version>42.7.12</version>
+      <version>42.7.15</version>
       <exclusions>
         <exclusion>
           <artifactId>checker-qual</artifactId>
@@ -822,12 +822,12 @@
     <dependency>
       <groupId>selmer</groupId>
       <artifactId>selmer</artifactId>
-      <version>1.12.59</version>
+      <version>1.12.70</version>
     </dependency>
     <dependency>
       <groupId>metosin</groupId>
       <artifactId>ring-http-response</artifactId>
-      <version>0.9.3</version>
+      <version>0.9.5</version>
       <exclusions>
         <exclusion>
           <artifactId>commons-io</artifactId>
@@ -843,7 +843,7 @@
     <dependency>
       <groupId>org.asynchttpclient</groupId>
       <artifactId>async-http-client</artifactId>
-      <version>3.0.12</version>
+      <version>3.0.15</version>
     </dependency>
     <dependency>
       <groupId>ring</groupId>
@@ -853,12 +853,12 @@
     <dependency>
       <groupId>org.apache.poi</groupId>
       <artifactId>poi-ooxml</artifactId>
-      <version>5.3.0</version>
+      <version>5.5.1</version>
     </dependency>
     <dependency>
       <groupId>org.clojure</groupId>
       <artifactId>core.cache</artifactId>
-      <version>1.0.225</version>
+      <version>1.2.999</version>
     </dependency>
     <dependency>
       <groupId>nrepl</groupId>
@@ -879,7 +879,7 @@
     <dependency>
       <groupId>hikari-cp</groupId>
       <artifactId>hikari-cp</artifactId>
-      <version>3.0.1</version>
+      <version>3.1.0</version>
     </dependency>
     <dependency>
       <groupId>ring</groupId>
@@ -889,7 +889,7 @@
     <dependency>
       <groupId>speclj</groupId>
       <artifactId>speclj</artifactId>
-      <version>3.4.3</version>
+      <version>3.4.8</version>
     </dependency>
     <dependency>
       <groupId>org.clojure</groupId>
@@ -910,22 +910,22 @@
     <dependency>
       <groupId>software.amazon.awssdk</groupId>
       <artifactId>s3</artifactId>
-      <version>2.36.3</version>
+      <version>2.40.5</version>
     </dependency>
     <dependency>
       <groupId>software.amazon.awssdk</groupId>
       <artifactId>sqs</artifactId>
-      <version>2.36.3</version>
+      <version>2.40.5</version>
     </dependency>
     <dependency>
       <groupId>software.amazon.awssdk</groupId>
       <artifactId>cloudwatch</artifactId>
-      <version>2.36.3</version>
+      <version>2.40.5</version>
     </dependency>
     <dependency>
       <groupId>com.github.ben-manes.caffeine</groupId>
       <artifactId>caffeine</artifactId>
-      <version>3.1.8</version>
+      <version>3.3.1</version>
     </dependency>
     <dependency>
       <groupId>org.clojure</groupId>
@@ -950,7 +950,7 @@
     <dependency>
       <groupId>com.fzakaria</groupId>
       <artifactId>slf4j-timbre</artifactId>
-      <version>0.4.0</version>
+      <version>0.4.1</version>
       <exclusions>
         <exclusion>
           <artifactId>pretty</artifactId>
@@ -961,12 +961,12 @@
     <dependency>
       <groupId>org.slf4j</groupId>
       <artifactId>log4j-over-slf4j</artifactId>
-      <version>2.0.9</version>
+      <version>2.0.20</version>
     </dependency>
     <dependency>
       <groupId>org.apache.logging.log4j</groupId>
       <artifactId>log4j-to-slf4j</artifactId>
-      <version>2.25.2</version>
+      <version>2.26.1</version>
     </dependency>
     <dependency>
       <groupId>com.google.guava</groupId>
@@ -997,7 +997,7 @@
     <dependency>
       <groupId>org.clojure</groupId>
       <artifactId>data.csv</artifactId>
-      <version>1.1.0</version>
+      <version>1.1.1</version>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -1039,7 +1039,7 @@
     <dependency>
       <groupId>org.clojure</groupId>
       <artifactId>tools.namespace</artifactId>
-      <version>1.5.0</version>
+      <version>1.5.1</version>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -1057,7 +1057,7 @@
     <dependency>
       <groupId>org.testcontainers</groupId>
       <artifactId>testcontainers</artifactId>
-      <version>2.0.2</version>
+      <version>2.0.5</version>
       <scope>test</scope>
     </dependency>
     <dependency>
