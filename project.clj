@@ -30,6 +30,7 @@
                          [ring/ring-core "1.10.0"]
                          [ring/ring-codec "1.2.0"]
                          [com.google.code.gson/gson "2.15.0"]
+                         [com.google.errorprone/error_prone_annotations "2.52.0"]
                          [com.google.code.findbugs/jsr305 "3.0.2"]
                          [potemkin "0.4.9"]
                          [org.slf4j/slf4j-api "2.0.20"]
@@ -199,7 +200,7 @@
                  [com.fzakaria/slf4j-timbre "0.4.1" :exclusions [io.aviso/pretty]]
                  [org.slf4j/log4j-over-slf4j "2.0.20"]   ;; Log4j 1.x
                  [org.apache.logging.log4j/log4j-to-slf4j "2.26.1"]  ;; Log4j 2.x
-                 [com.google.guava/guava "31.1-jre"]
+                 [com.google.guava/guava "33.8.0-jre"]
                  [msolli/proletarian "1.0.68-alpha"]
                  [jarohen/chime "0.3.3"]
                  [cronstar "1.0.2"]]
@@ -419,7 +420,10 @@
 
              :hakija-dev     [:dev :hakija-dev-opts]
              :uberjar        {:aot            :all
-                              :resource-paths ["resources"]}
+                              :resource-paths ["resources"]
+                              ; ClojureScript on jo käännetty, joten Closure-kääntäjää ei tarvita tuotannossa.
+                              ; Sen jar sisältää myös vanhan Guavan, joka syrjäyttäisi uudemman.
+                              :exclusions     [com.google.javascript/closure-compiler-unshaded]}
 
              :ataru-main {:main ataru.core
                           :target-path "ataru"
