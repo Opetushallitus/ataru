@@ -148,12 +148,63 @@ const tekstikenttaosio = (metadata: unknown) => ({
   ],
 })
 
+const VALIKON_TEKSTI = 'Huoltajan suostumus tarvitaan ennen hakemista.'
+
+// Pudotusvalikon ensimmäinen vaihtoehto avaa koko ruudun infotekstin.
+const valikkoosio = (metadata: unknown) => ({
+  metadata,
+  fieldClass: 'wrapperElement',
+  fieldType: 'fieldset',
+  id: 'valikkoosio',
+  label: { fi: 'Pudotusvalikot' },
+  params: {},
+  children: [
+    {
+      metadata,
+      fieldClass: 'formField',
+      fieldType: 'dropdown',
+      id: 'huoltaja',
+      label: { fi: 'Oletko alaikäinen?' },
+      params: {},
+      validators: [],
+      options: [
+        {
+          value: '0',
+          label: { fi: 'Olen alaikäinen' },
+          followups: [
+            {
+              metadata,
+              fieldClass: 'modalInfoElement',
+              fieldType: 'p',
+              id: 'huoltaja-ilmoitus',
+              label: { fi: '' },
+              text: { fi: VALIKON_TEKSTI },
+              'button-text': { fi: 'Sulje' },
+              params: {},
+            },
+          ],
+        },
+        { value: '1', label: { fi: 'En ole alaikäinen' } },
+      ],
+    },
+  ],
+})
+
 let page: Page
 
 const dialogi = () => page.getByRole('alertdialog')
 const suljePainike = () => dialogi().getByRole('button', { name: 'Sulje' })
 const kylla = () => page.getByRole('radio', { name: 'Olen suorittanut' })
 const ei = () => page.getByRole('radio', { name: 'En ole suorittanut' })
+
+// Odottaa, että re-frame on käsitellyt tapahtumat ja reagent renderöinyt.
+const odotaRenderointi = () =>
+  page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve))
+      )
+  )
 
 // Valinta tehdään näppäimistöllä, jotta fokus on valintanapissa samoin kuin
 // raportin tilanteessa.
@@ -174,6 +225,7 @@ test.beforeAll(async ({ browser }) => {
     ...sisalto,
     tutkintokysymysosio(sisalto[0].metadata),
     tekstikenttaosio(sisalto[0].metadata),
+    valikkoosio(sisalto[0].metadata),
   ])
   await Promise.all([
     waitForResponse(page, 'GET', (url) =>
@@ -277,14 +329,6 @@ test('otsikollisen dialogin nimenä on otsikko ja kuvauksena teksti', async () =
 test.describe('tekstikentän vastauksen avaama infoteksti', () => {
   const ika = () => page.getByRole('textbox', { name: 'Ikä' })
   const lisatiedot = () => page.getByRole('textbox', { name: 'Lisätiedot' })
-  // Odottaa, että re-frame on käsitellyt tapahtumat ja reagent renderöinyt.
-  const odotaRenderointi = () =>
-    page.evaluate(
-      () =>
-        new Promise((resolve) =>
-          requestAnimationFrame(() => requestAnimationFrame(resolve))
-        )
-    )
 
   test.beforeAll(async () => {
     // Lomake näyttää vain ensimmäisen näkyvän koko ruudun infotekstin, joten
@@ -364,5 +408,39 @@ test.describe('tekstikentän vastauksen avaama infoteksti', () => {
 
     await expect(lisatiedot()).toBeFocused()
     await expect(lisatiedot()).toHaveValue('Hei')
+  })
+})
+
+test.describe('pudotusvalikon vastauksen avaama infoteksti', () => {
+  const valikko = () =>
+    page.getByRole('combobox', { name: 'Oletko alaikäinen?' })
+
+  test.beforeAll(async () => {
+    // Lomake näyttää vain ensimmäisen näkyvän koko ruudun infotekstin, joten
+    // edellisen osion infoteksti piilotetaan tyhjentämällä kenttä.
+    const lisatiedot = page.getByRole('textbox', { name: 'Lisätiedot' })
+    await lisatiedot.fill('')
+    // Ennen kentästä poistumista odotetaan renderöinti, jotta blur ei
+    // tallenna edellistä arvoa.
+    await odotaRenderointi()
+    await lisatiedot.blur()
+    await expect(lisatiedot).toHaveValue('')
+    await expect(dialogi()).toHaveCount(0)
+  })
+
+  test('näppäimistöllä valittaessa fokus siirtyy dialogiin ja Enter sulkee sen', async () => {
+    await valikko().focus()
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+
+    await expect(dialogi()).toHaveAccessibleName(VALIKON_TEKSTI)
+    await expect(suljePainike()).toBeFocused()
+    await expect(valikko()).toHaveValue('Olen alaikäinen')
+
+    await page.keyboard.press('Enter')
+
+    await expect(dialogi()).toHaveCount(0)
+    await expect(valikko()).toBeFocused()
+    await expect(valikko()).toHaveValue('Olen alaikäinen')
   })
 })

@@ -485,9 +485,12 @@
           (.getElementById js/document parent-id)))))
 
 (defn- text-entry?
-  "Onko elementti kenttä, johon hakija kirjoittaa tekstiä."
+  "Onko elementti kenttä, johon hakija kirjoittaa tekstiä. Pudotusvalikon
+  hakukenttä (combobox) ei ole: siinä vastaus valitaan listasta, joten
+  kohdistus siirretään dialogiin heti."
   [el]
   (and (some? el)
+       (not= "combobox" (.getAttribute el "role"))
        (or (= "TEXTAREA" (.-tagName el))
            (and (= "INPUT" (.-tagName el))
                 (not (contains? #{"radio" "checkbox" "button" "submit" "reset" "file" "image"}
