@@ -1950,20 +1950,15 @@ th.application__readonly-adjacent--header {
 .application__hakukohde-2nd-contents-wrapper {
   flex-grow: 2;
 
-  button:focus,
-  #koulutustyyppi-btn:focus {
+  button:focus {
     .accessible-focus-ring();
   }
 
-  #koulutustyyppi-close-btn {
+  .application__koulutustyyppi-close-btn {
     float: right;
     padding: 5px 10px 5px 5px;
     font-size: 18px;
     font-weight: 600;
-
-    :focus {
-      .accessible-focus-ring();
-    }
   }
 }
 

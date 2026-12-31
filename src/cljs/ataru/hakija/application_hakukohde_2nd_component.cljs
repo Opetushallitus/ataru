@@ -9,10 +9,10 @@
             [ataru.application-common.accessibility-util :as a11y]))
 
 
-(defn- koulutustyyppi-filter-row [koulutustyyppi-name is-selected on-change-fn]
+(defn- koulutustyyppi-filter-row [id koulutustyyppi-name is-selected on-change-fn]
   [:div.application__koulutustyypit-filter-row
    {:on-mouse-down #(.preventDefault %)}
-   [:input {:id            (str koulutustyyppi-name "-checkbox")
+   [:input {:id            id
             :aria-label    koulutustyyppi-name
             :type          "checkbox"
             :on-change     on-change-fn
@@ -23,42 +23,69 @@
            :aria-hidden   true}
     koulutustyyppi-name]])
 
-(defn- koulutustyyppi-btn [label is-open? on-click-fn]
+(defn- koulutustyyppi-btn-id [idx]
+  (str "koulutustyyppi-btn-" idx))
+
+(defn- koulutustyypit-filter-id [idx]
+  (str "koulutustyypit-filter-" idx))
+
+(defn- focus-koulutustyyppi-btn [idx]
+  (some-> (.getElementById js/document (koulutustyyppi-btn-id idx))
+          (.focus)))
+
+(defn- koulutustyyppi-btn [idx label is-open? on-click-fn]
   [:div
-   [btn/button {:label    label
-                :on-click on-click-fn
-                :id       "koulutustyyppi-btn"}]
+   [btn/button {:label      label
+                :on-click   on-click-fn
+                :id         (koulutustyyppi-btn-id idx)
+                ;; Avustava teknologia saa paneelin tilan painikkeelta, joten
+                ;; nuoli-ikoni on pelkkä visuaalinen vihje.
+                :aria-attrs {:aria-expanded is-open?
+                             :aria-controls (koulutustyypit-filter-id idx)}}]
    (if is-open?
-     [:i.zmdi.zmdi-caret-up]
-     [:i.zmdi.zmdi-caret-down])])
+     [:i.zmdi.zmdi-caret-up {:aria-hidden true}]
+     [:i.zmdi.zmdi-caret-down {:aria-hidden true}])])
 
 (defn- koulutustyypit-filter [idx]
   (let [is-open (r/atom false)
         koulutustyypit (subscribe [:application/koulutustyypit])
         koulutustyypit-filters (subscribe [:application/active-koulutustyyppi-filters idx])
-        lang (subscribe [:application/form-language])]
+        lang (subscribe [:application/form-language])
+        toggle-fn #(swap! is-open not)
+        ;; Paneelin sulkupainike poistuu sulkemisen myötä, joten fokus
+        ;; palautetaan avauspainikkeeseen, ettei se putoa sivun alkuun.
+        close-fn (fn []
+                   (reset! is-open false)
+                   (r/after-render #(focus-koulutustyyppi-btn idx)))
+        on-key-down (fn [event]
+                      (when (and @is-open (= "Escape" (.-key event)))
+                        (.preventDefault event)
+                        (close-fn)))]
     (fn []
       (let [koulutustyypit-filters' @koulutustyypit-filters
             label (str
                     (translations/get-hakija-translation :filter-by-koulutustyyppi @lang)
                     (when (not-empty koulutustyypit-filters')
-                      (str " (" (count koulutustyypit-filters') ")")))
-            on-click-fn #(swap! is-open not)]
+                      (str " (" (count koulutustyypit-filters') ")")))]
         [:div.application__hakukohde-2nd-row__hakukohde-koulutustyyppi
-         [koulutustyyppi-btn label @is-open on-click-fn]
+         {:on-key-down on-key-down}
+         [koulutustyyppi-btn idx label @is-open toggle-fn]
          (when @is-open
            [:div.application__koulutustyypit-filter-wrapper
-            [:btn/button.a-button
-             {:on-click   on-click-fn
-              :id         "koulutustyyppi-close-btn"
+            {:id              (koulutustyypit-filter-id idx)
+             :role            "group"
+             :aria-labelledby (koulutustyyppi-btn-id idx)}
+            [:button.a-button.application__koulutustyyppi-close-btn
+             {:type       "button"
+              :on-click   close-fn
               :aria-label (get (:close general-texts) @lang)}
-              ^{:key :i.zmdi.zmdi-close} [:i.zmdi.zmdi-close]]
+             [:i.zmdi.zmdi-close {:aria-hidden true}]]
             (for [{uri :uri :as koulutustyyppi} @koulutustyypit]
               (let [is-selected (boolean (koulutustyypit-filters' uri))
                     on-select #(dispatch [:application/toggle-koulutustyyppi-filter idx uri])
                     label (u/non-blank-val (:label koulutustyyppi) [@lang :fi :sv :en])]
                 ^{:key uri}
-                [koulutustyyppi-filter-row label is-selected on-select]))])]))))
+                [koulutustyyppi-filter-row (str (koulutustyypit-filter-id idx) "-" uri) label is-selected on-select]))])]))))
 
 (defn- search-hit-hakukohde-row
   [hakukohde-oid idx]
