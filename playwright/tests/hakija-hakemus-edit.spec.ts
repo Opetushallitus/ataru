@@ -903,7 +903,9 @@ test.describe('Hakijan hakemuksen muokkaus vahvasti tunnistautuneena', () => {
     const nationalityGroup = page
       .locator('.application__question-group')
       .filter({ has: nationalities.first() })
-    await nationalityGroup.getByRole('link', { name: 'Lisää' }).click()
+    await nationalityGroup
+      .getByRole('button', { name: 'Lisää kansalaisuus' })
+      .click()
     await expect(nationalities).toHaveCount(2)
     await selectOption(page, nationalities.nth(1), { label: 'Ruotsi' })
     await expect(

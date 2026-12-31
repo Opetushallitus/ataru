@@ -617,6 +617,24 @@ body {
   margin-left: -7px;
 }
 
+// Painike näytetään samannäköisenä kuin hakijan linkit.
+button.application__add-question-group-button {
+  .tertiary-button;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: inherit;
+  line-height: inherit;
+  text-decoration: underline;
+  // Fokusrengas näytetään vain näppäimistöllä liikuttaessa, kuten linkeissä.
+  &:focus {
+    box-shadow: none;
+  }
+  &:focus-visible {
+    .accessible-focus-ring();
+  }
+}
+
 .application__add-question-group-plus-sign {
   margin-right: 8px;
   font-size: larger;
