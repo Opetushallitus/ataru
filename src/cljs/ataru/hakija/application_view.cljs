@@ -484,6 +484,15 @@
                 (array-seq (.querySelectorAll js/document "input:checked")))
           (.getElementById js/document parent-id)))))
 
+(defn- text-entry?
+  "Onko elementti kenttä, johon hakija kirjoittaa tekstiä."
+  [el]
+  (and (some? el)
+       (or (= "TEXTAREA" (.-tagName el))
+           (and (= "INPUT" (.-tagName el))
+                (not (contains? #{"radio" "checkbox" "button" "submit" "reset" "file" "image"}
+                                (.-type el)))))))
+
 (defn- modal-info-element-overlay-inner
   "Koko ruudun infoteksti modaalisena dialogina. Avautuessa fokus siirtyy
   dialogin painikkeeseen ja pysyy dialogissa, kunnes hakija sulkee sen
@@ -491,16 +500,27 @@
   elementtiin, jossa se oli dialogin avautuessa (yleensä valintanappi,
   jonka valinta avasi dialogin). Jos fokus ei ollut missään (dialogi näkyi
   jo sivun latautuessa tai selain ei kohdista valintanappia klikattaessa),
-  fokus siirretään kysymykseen, jonka vastaus avasi dialogin."
+  fokus siirretään kysymykseen, jonka vastaus avasi dialogin.
+
+  Jos dialogi avautuu hakijan kirjoittaessa tekstikenttään, fokus siirtyy
+  dialogiin vasta, kun hakija poistuu kentästä. Muuten dialogi keskeyttäisi
+  kirjoittamisen heti ensimmäisen ehdon täyttävän merkin jälkeen, eikä
+  esimerkiksi ikää 17 voisi kirjoittaa, jos alle 15 avaa dialogin. Jos ehto
+  lakkaa täyttymästä kesken kirjoittamisen, dialogi poistuu fokusta
+  siirtämättä."
   [field]
   (let [modal-hidden   (r/atom false)
+        mounted?       (atom false)
         container-ref  (atom nil)
         button-ref     (atom nil)
         previous-focus (atom nil)
+        trap-started?  (atom false)
         ;; Näppäinkuuntelija tallennetaan, jotta stop-trap! voi poistaa sen:
         ;; kuuntelija määritellään vasta close!:n jälkeen, koska se kutsuu
         ;; close!:a.
         key-listener   (atom nil)
+        ;; Tekstikenttä, josta poistumista odotetaan ennen fokuksen siirtoa.
+        waiting-blur   (atom nil)
         ;; Fokus palautetaan dialogiin, jos se päätyy muuten sen
         ;; ulkopuolelle (esim. hiirellä taustaa klikattua ja sarkainta
         ;; painettua).
@@ -508,7 +528,32 @@
                          (when-let [container @container-ref]
                            (when-not (.contains container (.-target e))
                              (some-> @button-ref .focus))))
+        ;; Fokus siirretään vasta renderöinnin jälkeen. Muuten tekstikentän
+        ;; blur tallentaisi kentän edellisen renderöinnin arvon juuri
+        ;; kirjoitetun arvon päälle.
+        start-trap!    (fn []
+                         (r/after-render
+                           (fn []
+                             (when (and @mounted?
+                                        (not @modal-hidden)
+                                        (not @trap-started?))
+                               (reset! trap-started? true)
+                               (.addEventListener js/document "focusin" on-focus-in)
+                               ;; Sarkaimella fokus on voinut jo siirtyä
+                               ;; dialogin linkkiin, jolloin sitä ei siirretä.
+                               (when-not (some-> @container-ref (.contains (.-activeElement js/document)))
+                                 (some-> @button-ref .focus))))))
+        on-text-blur   (fn on-text-blur [_]
+                         ;; Ikkunan vaihtuessa kenttä saa blurin, mutta pysyy
+                         ;; aktiivisena elementtinä. Silloin jäädään odottamaan.
+                         (when-let [el @waiting-blur]
+                           (when-not (= el (.-activeElement js/document))
+                             (.removeEventListener el "blur" on-text-blur)
+                             (reset! waiting-blur nil)
+                             (start-trap!))))
         stop-trap!     (fn []
+                         (some-> @waiting-blur (.removeEventListener "blur" on-text-blur))
+                         (reset! waiting-blur nil)
                          (.removeEventListener js/document "focusin" on-focus-in)
                          (.removeEventListener js/document "keydown" @key-listener))
         close!         (fn []
@@ -522,7 +567,8 @@
                                      (question-focus-target field))
                                    .focus)))
         ;; Näppäimiä kuunnellaan koko dokumentista, jotta Esc ja sarkain
-        ;; toimivat myös, kun fokus on pudonnut sivun runkoon.
+        ;; toimivat myös, kun fokus on pudonnut sivun runkoon tai on vielä
+        ;; tekstikentässä.
         on-key-down    (fn [e]
                          (case (.-key e)
                            "Escape" (do (.preventDefault e)
@@ -533,13 +579,18 @@
       {:display-name "modal-info-element-overlay"
        :component-did-mount
        (fn [_]
-         (reset! previous-focus (.-activeElement js/document))
-         (.addEventListener js/document "focusin" on-focus-in)
-         (reset! key-listener on-key-down)
-         (.addEventListener js/document "keydown" on-key-down)
-         (some-> @button-ref .focus))
+         (let [active (.-activeElement js/document)]
+           (reset! mounted? true)
+           (reset! previous-focus active)
+           (reset! key-listener on-key-down)
+           (.addEventListener js/document "keydown" on-key-down)
+           (if (text-entry? active)
+             (do (reset! waiting-blur active)
+                 (.addEventListener active "blur" on-text-blur))
+             (start-trap!))))
        :component-will-unmount
        (fn [_]
+         (reset! mounted? false)
          (stop-trap!))
        :reagent-render
        (fn [field]
