@@ -374,20 +374,31 @@
   []
   (let [id                      "toggle-allow-hakeminen-tunnistautuneena"
         current-value           @(subscribe [:editor/allow-hakeminen-tunnistautuneena?])
-        superuser?              @(subscribe [:editor/superuser?])
+        locked-by-hakuaika?     @(subscribe [:editor/allow-hakeminen-tunnistautuneena-locked-by-hakuaika?])
+        hakuaika-alkanut?       @(subscribe [:editor/hakuaika-alkanut?])
+        fetch-failed?           @(subscribe [:editor/hakuaika-alkanut-fetch-failed?])
         disabled?               (or @(subscribe [:editor/form-locked?])
-                                    (not superuser?))]
-    [:div.editor-form__checkbox-with-label
-     [:input.editor-form__checkbox
-      {:id        id
-       :data-test-id "toggle-allow-hakeminen-tunnistautuneena"
-       :checked   (true? (boolean current-value))
-       :type      "checkbox"
-       :disabled  disabled?
-       :on-change #(dispatch [:editor/toggle-allow-hakeminen-tunnistautuneena])}]
-     [:label.editor-form__checkbox-label
-      {:for id}
-      @(subscribe [:editor/virkailija-translation :hakeminen-tunnistautuneena-allowed-on-form])]]))
+                                    locked-by-hakuaika?)]
+    [:div
+     [:div.editor-form__checkbox-with-label
+      [:input.editor-form__checkbox
+       {:id        id
+        :data-test-id "toggle-allow-hakeminen-tunnistautuneena"
+        :checked   (true? (boolean current-value))
+        :type      "checkbox"
+        :disabled  disabled?
+        :on-change #(dispatch [:editor/toggle-allow-hakeminen-tunnistautuneena])}]
+      [:label.editor-form__checkbox-label
+       {:for id}
+       @(subscribe [:editor/virkailija-translation :hakeminen-tunnistautuneena-allowed-on-form])]]
+     (when hakuaika-alkanut?
+       [:div.editor-form__checkbox-help-text
+        {:data-test-id "allow-hakeminen-tunnistautuneena-hakuaika-alkanut"}
+        @(subscribe [:editor/virkailija-translation :hakeminen-tunnistautuneena-hakuaika-alkanut])])
+     (when fetch-failed?
+       [:div.editor-form__checkbox-help-text
+        {:data-test-id "allow-hakeminen-tunnistautuneena-hakuaika-virhe"}
+        @(subscribe [:editor/virkailija-translation :hakeminen-tunnistautuneena-hakuaika-virhe])])]))
 (defn- allow-only-yhteishaku-component
   []
   (let [id                      "toggle-allow-only-yhteishaku"
