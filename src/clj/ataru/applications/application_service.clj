@@ -16,6 +16,7 @@
     [ataru.hakija.hakija-form-service :as hakija-form-service]
     [ataru.information-request.information-request-store :as information-request-store]
     [ataru.koodisto.koodisto :as koodisto]
+    [ataru.koodisto.koodisto-codes :as koodisto-codes]
     [ataru.log.audit-log :as audit-log]
     [ataru.maksut.maksut-store :as maksut-store]
     [ataru.organization-service.organization-service :as organization-service]
@@ -290,33 +291,36 @@
                application)))
          applications)))
 
-(defn- populate-applications-with-person-data
+(defn- get-persons-for-applications
   [person-service applications]
-  (let [persons (person-service/get-persons
-                 person-service
-                 (distinct (keep :person-oid applications)))]
-    (map (fn [application]
-           (let [onr-person (get persons (:person-oid application))
-                 person     (if (person-util/is-yksiloity? onr-person)
-                              (merge {:oid            (:oidHenkilo onr-person)
-                                      :preferred-name (:kutsumanimi onr-person)
-                                      :last-name      (:sukunimi onr-person)
-                                      :yksiloity      true
-                                      :dob            (bd-converter/convert-to-finnish-format (:syntymaaika onr-person))}
-                                     (when (some? (:hetu onr-person))
-                                       {:ssn (:hetu onr-person)}))
-                              (merge {:preferred-name (:preferred-name application)
-                                      :last-name      (:last-name application)
-                                      :yksiloity      false
-                                      :dob            (:dob application)}
-                                     (when (some? (:person-oid application))
-                                       {:oid (:person-oid application)})
-                                     (when (some? (:ssn application))
-                                       {:ssn (:ssn application)})))]
-             (-> application
-                 (assoc :person person)
-                 (dissoc :ssn :dob :person-oid :preferred-name :last-name))))
-         applications)))
+  (person-service/get-persons
+    person-service
+    (distinct (keep :person-oid applications))))
+
+(defn- populate-applications-with-person-data
+  [persons applications]
+  (map (fn [application]
+         (let [onr-person (get persons (:person-oid application))
+               person     (if (person-util/is-yksiloity? onr-person)
+                            (merge {:oid            (:oidHenkilo onr-person)
+                                    :preferred-name (:kutsumanimi onr-person)
+                                    :last-name      (:sukunimi onr-person)
+                                    :yksiloity      true
+                                    :dob            (bd-converter/convert-to-finnish-format (:syntymaaika onr-person))}
+                                   (when (some? (:hetu onr-person))
+                                     {:ssn (:hetu onr-person)}))
+                            (merge {:preferred-name (:preferred-name application)
+                                    :last-name      (:last-name application)
+                                    :yksiloity      false
+                                    :dob            (:dob application)}
+                                   (when (some? (:person-oid application))
+                                     {:oid (:person-oid application)})
+                                   (when (some? (:ssn application))
+                                     {:ssn (:ssn application)})))]
+           (-> application
+               (assoc :person person)
+               (dissoc :ssn :dob :person-oid :preferred-name :last-name))))
+       applications))
 
 (defn- reviews-empty-or-value-has-changed?
   [value reviews]
@@ -501,8 +505,25 @@
             applications)
     applications))
 
+(defn- filter-payment-obligated-by-nationality
+  "Rajaa hakemukset niihin, joiden hakija on mahdollisesti lukuvuosimaksuvelvollinen, eli hakijalla ei ole EU- tai ETA-maan
+   eikä Sveitsin kansalaisuutta. Yksilöidyn hakijan kansalaisuudet luetaan oppijanumerorekisteristä, muiden
+   hakemukselta. Hakemus, jonka hakijan kansalaisuutta ei löydy kummastakaan, otetaan mukaan."
+  [koodisto-cache persons applications]
+  (let [exempt-country-codes         (into (kk-application-payment/eta-equivalent-country-codes koodisto-cache {})
+                                           koodisto-codes/finland-equivalent-country-codes)
+        nationalities-by-application (application-store/get-nationalities-for-applications (map :id applications))
+        nationalities                (fn [application]
+                                       (let [onr-person (get persons (:person-oid application))]
+                                         (or (when (person-util/is-yksiloity? onr-person)
+                                               (seq (keep :kansalaisuusKoodi (:kansalaisuus onr-person))))
+                                             (get nationalities-by-application (:id application)))))]
+    (filter #(application-filtering/payment-obligated-by-nationality? exempt-country-codes (nationalities %))
+            applications)))
+
 (defn- get-application-list-by-query
-    [person-service
+    [koodisto-cache
+     person-service
      organization-service
      tarjonta-service
      suoritus-service
@@ -518,12 +539,19 @@
                                        (filter-by-attachment-review-states query)
                                        (aac/filter-authorized-by-session organization-service tarjonta-service suoritus-service session))
           filtered-applications   (if (application-filtering/person-info-needed-to-filter? (:filters states-and-filters))
-                                    (application-filtering/filter-applications
-                                      (populate-applications-with-person-data person-service authorized-applications)
-                                      states-and-filters)
-                                    (populate-applications-with-person-data
-                                      person-service
-                                      (application-filtering/filter-applications authorized-applications states-and-filters)))]
+                                    (let [persons (get-persons-for-applications person-service authorized-applications)]
+                                      (application-filtering/filter-applications
+                                        (populate-applications-with-person-data
+                                          persons
+                                          (cond->> authorized-applications
+                                                   (and (seq authorized-applications)
+                                                        (application-filtering/only-payment-obligated? (:filters states-and-filters)))
+                                                   (filter-payment-obligated-by-nationality koodisto-cache persons)))
+                                        states-and-filters))
+                                    (let [applications (application-filtering/filter-applications authorized-applications states-and-filters)]
+                                      (populate-applications-with-person-data
+                                        (get-persons-for-applications person-service applications)
+                                        applications)))]
         {:fetched-applications applications :filtered-applications filtered-applications}))
 
 (defn- hakukohteiden-ehdolliset
@@ -1279,6 +1307,7 @@
                                                               ryhman-hakukohteet)
                 fetched-and-filtered-applications           (if fetch-applications?
                                                               (get-application-list-by-query
+                                                                koodisto-cache
                                                                 person-service
                                                                 organization-service
                                                                 tarjonta-service

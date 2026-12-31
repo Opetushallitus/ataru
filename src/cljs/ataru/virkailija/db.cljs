@@ -25,6 +25,7 @@
                       :payment-obligation                {:unreviewed    true
                                                           :obligated     true
                                                           :not-obligated true}
+                      :only-payment-obligated            {:obligated false}
                       :kk-application-payment            {:not-checked true
                                                           :not-required true
                                                           :awaiting false

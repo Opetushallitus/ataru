@@ -791,14 +791,25 @@
      (cond-> {:db db}
        (some? autosave) (assoc :stop-autosave autosave)))))
 
+(defn- reset-only-payment-obligated-filter
+  "Lukuvuosimaksuvelvollisten suodatin näytetään vain osalle hauista, joten se palautetaan oletukseen (pois päältä)
+   aina, kun valittu haku, hakukohde, hakukohderyhmä tai lomake vaihtuu."
+  [db]
+  (let [default (:only-payment-obligated initial-db/default-filters)]
+    (-> db
+        (assoc-in [:application :filters :only-payment-obligated] default)
+        (assoc-in [:application :filters-checkboxes :only-payment-obligated] default))))
+
 (defn- clear-selection
   [db]
-  (update db :application dissoc
-          :applications
-          :selected-form-key
-          :selected-haku
-          :selected-hakukohde
-          :selected-hakukohderyhma))
+  (-> db
+      (update :application dissoc
+              :applications
+              :selected-form-key
+              :selected-haku
+              :selected-hakukohde
+              :selected-hakukohderyhma)
+      reset-only-payment-obligated-filter))
 
 (reg-event-fx
  :application/search-all-applications
