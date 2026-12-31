@@ -523,6 +523,54 @@ test('lomake latautuu täydellisenä', async () => {
   ).toHaveText('0 / 2000')
 })
 
+test('henkilötietokenttien tarkoitus on ohjelmallisesti määritelty', async () => {
+  const odotetut: Record<string, string> = {
+    'first-name-input': 'given-name',
+    'last-name-input': 'family-name',
+    'email-input': 'email',
+    'phone-input': 'tel',
+    'address-input': 'address-line1',
+    'postal-code-input': 'postal-code',
+  }
+  for (const [testId, arvo] of Object.entries(odotetut)) {
+    await expect(page.getByTestId(testId)).toHaveAttribute('autocomplete', arvo)
+  }
+  await expect(page.getByTestId('ssn-input')).toHaveAttribute(
+    'autocomplete',
+    'new-password'
+  )
+  await expect(page.getByTestId('verify-email-input')).toHaveAttribute(
+    'autocomplete',
+    'new-password'
+  )
+  // Lomakkeen ensimmäinen oma tekstikysymys
+  await expect(getFormFields().nth(14).locator('input')).toHaveAttribute(
+    'autocomplete',
+    'new-password'
+  )
+})
+
+test('automaattisesti täytetty etunimi esitäyttää kutsumanimen, vaikka täyttö aloitetaan muusta kentästä', async () => {
+  const firstName = page.getByTestId('first-name-input')
+  const preferredName = page.getByTestId('preferred-name-input')
+  await page.getByTestId('email-input').focus()
+  // Selain täyttää etunimen taustalla: kenttä ei saa eikä menetä fokusta
+  await firstName.evaluate((input: HTMLInputElement) => {
+    const setValue = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value'
+    )!.set!
+    setValue.call(input, ' Aku Petteri ')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await expect(firstName).toHaveValue('Aku Petteri')
+  await expect(preferredName).toHaveValue('Aku')
+  await expect(page.getByTestId('email-input')).toBeFocused()
+
+  await firstName.fill('')
+  await preferredName.fill('')
+})
+
 test('radioryhmän ohjeteksti ja näppäimistökäyttö ovat saavutettavia', async () => {
   const radioGroup = page.getByRole('radiogroup', {
     name: 'Lyhyen listan kysymys',

@@ -8,9 +8,8 @@
             [ataru.translations.translation-util :as tu]
             [reagent.core :as r]
             [ataru.hakija.attachment-preview :as attachment-preview]
+            [ataru.hakija.autocomplete :as autocomplete]
             [clojure.string]))
-
-(defonce autocomplete-off "new-password")
 
 (defonce max-attachment-size-bytes
          (get (js->clj js/config) "attachment-file-max-size-bytes" (* 10 1024 1024)))
@@ -41,7 +40,7 @@
        :on-change    (partial upload-attachment field-descriptor question-group-idx)
        :required     (application-field/is-required-field? field-descriptor)
        :aria-invalid (not (:valid @(subscribe [:application/answer id question-group-idx nil])))
-       :autoComplete autocomplete-off}]
+       :autoComplete autocomplete/autocomplete-off}]
      [:label.application__form-upload-label
       {:for id}
       [:i.zmdi.zmdi-cloud-upload.application__form-upload-icon]
