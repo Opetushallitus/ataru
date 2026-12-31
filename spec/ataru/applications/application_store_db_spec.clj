@@ -10,8 +10,8 @@
             [ataru.test-utils :as test-utils]
             [ataru.util :as util]
             [clojure.java.jdbc :as jdbc]
-            [speclj.core :refer [after around around-all before context describe it should-be-nil
-                                 should-contain should-not-be-nil should= should== tags]]
+            [speclj.core :refer [after around around-all before context describe it should should-not should-be-nil
+                                 should-contain should-not-be-nil should-not= should= should== tags]]
             [yesql.core :as sql]))
 
 (declare yesql-upsert-virkailija<!)
@@ -841,3 +841,132 @@
           result          (store/remove-review-note stored note-session audit-logger)]
       (should-be-nil result)
       (should= 0 (count (test-utils/audit-entries-for audit-entries "poisto"))))))
+
+
+(defn- application-versions-by-key [application-key]
+  (jdbc/with-db-transaction [conn {:datasource (db/get-datasource :db)}]
+    (jdbc/query conn ["select id, tunnistautuminen from applications where key = ? order by id" application-key])))
+
+(defn- delete-application-versions!
+  "Poistaa hakemuksen kaikki versiot ja hakemukseen avaimella liittyvät rivit, joita testikannan
+   alustus ei enää löydä lomakkeen kautta, kun hakemusrivit on poistettu."
+  [application-key]
+  (jdbc/with-db-transaction [conn {:datasource (db/get-datasource :db)}]
+    (doseq [table [:application_reviews :application_events :application_secrets]]
+      (jdbc/delete! conn table ["application_key = ?" application-key])))
+  (doseq [{:keys [id]} (application-versions-by-key application-key)]
+    (delete-application! id)))
+
+(describe "application authentication"
+  (tags :unit :database)
+
+  (it "stores authentication separately for each version and reads it from the first version"
+    (let [haku-oid       "1.2.246.562.29.00000000000000099901"
+          eidas-id       "FI/SE/eidas-test-id"
+          oppija-session {:key       "oppija-session-key"
+                          :logged-in true
+                          :data      {:auth-type "eidas"
+                                      :eidas-id  eidas-id}}
+          form-fixture   (update form-fixtures/person-info-form :content concat (:content form-fixtures/attachment-test-form))
+          _              (unit-test-db/init-db-fixture form-fixture)
+          first-id       (:id (store/add-application (-> (dissoc application :key)
+                                                         (assoc :haku haku-oid
+                                                                :form (:id form-fixture)
+                                                                :answers (-> application :content :answers)))
+                                                     []
+                                                     form-fixtures/attachment-test-form
+                                                     {}
+                                                     audit-logger
+                                                     oppija-session))
+          application-key (find-application-key-by-id first-id)]
+      (try
+        ; Virkailijan muokkaus istunnolla
+        (db/exec :db yesql-upsert-virkailija<! {:oid        "1.2.246.562.11.11111111111"
+                                                :first_name "Testi"
+                                                :last_name  "Virkailija"})
+        (store/update-application (-> (store/get-application first-id)
+                                      (dissoc :secret)
+                                      (assoc :virkailija-session-edit {:oid           "1.2.246.562.11.11111111111"
+                                                                       :rewrite?      false
+                                                                       :organizations "[]"}))
+                                  []
+                                  form-fixtures/attachment-test-form
+                                  {}
+                                  audit-logger
+                                  nil)
+        ; Hakijan muokkaus salaisuudella välittää tyhjän istunnon
+        (store/update-application (store/get-application first-id)
+                                  []
+                                  form-fixtures/attachment-test-form
+                                  {}
+                                  audit-logger
+                                  {})
+        (let [[first-version virkailija-version latest-version] (application-versions-by-key application-key)
+              latest-id                      (:id latest-version)]
+          (should-not= first-id latest-id)
+          (should= {:session nil} (:tunnistautuminen virkailija-version))
+          (should (some #(= "updated-by-virkailija" (:event-type %))
+                        (store/get-application-events application-key)))
+          (should= "eidas" (get-in (:tunnistautuminen first-version) [:session :data :auth-type]))
+          (should-not (contains? (get-in first-version [:tunnistautuminen :session]) :key))
+          (should= {:session nil} (:tunnistautuminen latest-version))
+          (should= "eidas" (:tunnistautuminen (store/get-application latest-id)))
+          (should= eidas-id (:eidas-id (store/get-application latest-id)))
+          (should= "eidas" (:tunnistautuminen (store/get-latest-application-by-key application-key)))
+          (should= "eidas" (:tunnistautuminen (store/get-latest-application-by-secret
+                                                (:secret (store/get-application latest-id)))))
+          (should (:has-applied (store/has-eidas-applied haku-oid eidas-id)))
+          (should= ["eidas"] (mapv :tunnistautuminen (store/get-application-heading-list
+                                                       {:application-oid application-key}
+                                                       {:order-by "applicant-name" :order "asc"}))))
+        (finally
+          (delete-application-versions! application-key))))))
+
+(defn- insert-copy-of-application-version! [conn application-id]
+  (:id (first (jdbc/query conn ["INSERT INTO applications (form_id, key, content, lang, preferred_name, last_name, hakukohde,
+                                                           haku, person_oid, ssn, dob, email, submitted, tunnistautuminen)
+                                 SELECT form_id, key, content, lang, preferred_name, last_name, hakukohde,
+                                        haku, person_oid, ssn, dob, email, submitted, tunnistautuminen
+                                 FROM applications WHERE id = ?
+                                 RETURNING id" application-id]))))
+
+(defn- wait-until-advisory-lock-awaited []
+  (loop [attempts 100]
+    (let [waiting (jdbc/with-db-transaction [conn {:datasource (db/get-datasource :db)}]
+                    (:count (first (jdbc/query conn ["SELECT count(*) AS count FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"]))))]
+      (when (and (zero? waiting) (pos? attempts))
+        (Thread/sleep 100)
+        (recur (dec attempts))))))
+
+(describe "locking the application for an edit"
+  (tags :unit :database)
+
+  (it "makes a concurrent save with a secret wait for a session based save and read the version it stored"
+    (let [form-fixture    (update form-fixtures/person-info-form :content concat (:content form-fixtures/attachment-test-form))
+          _               (unit-test-db/init-db-fixture form-fixture)
+          first-id        (:id (store/add-application (-> (dissoc application :key)
+                                                          (assoc :form (:id form-fixture)
+                                                                 :answers (-> application :content :answers)))
+                                                      []
+                                                      form-fixtures/attachment-test-form
+                                                      {}
+                                                      audit-logger
+                                                      nil))
+          application-key (find-application-key-by-id first-id)
+          secret          (:secret (store/get-application first-id))
+          datasource      {:datasource (db/get-datasource :db)}
+          second-save     (atom nil)
+          stored-id       (atom nil)]
+      (try
+        (jdbc/with-db-transaction [conn datasource]
+          (#'store/lock-application-key! conn {:oppija-edit-key application-key})
+          (should= first-id (:id (#'store/get-latest-version-by-key-and-lock-for-update application-key conn)))
+          (reset! second-save (future (jdbc/with-db-transaction [other-conn datasource]
+                                        (#'store/lock-application-key! other-conn {:secret secret})
+                                        (:id (#'store/get-latest-version-and-lock-for-update secret other-conn)))))
+          (wait-until-advisory-lock-awaited)
+          (should-not (realized? @second-save))
+          (reset! stored-id (insert-copy-of-application-version! conn first-id)))
+        (should= @stored-id (deref @second-save 10000 :timeout))
+        (finally
+          (delete-application-versions! application-key))))))

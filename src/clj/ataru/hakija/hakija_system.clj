@@ -156,6 +156,7 @@
     :handler (component/using
                (handler/new-handler)
                (into [:tarjonta-service
+                      :suoritus-service
                       :job-runner
                       :liiteri-cas-client
                       :maksut-service

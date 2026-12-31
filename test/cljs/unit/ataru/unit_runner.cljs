@@ -24,6 +24,7 @@
             [ataru.collections-test]
             [ataru.hakija.handlers-util-test]
             [ataru.hakija.attachment-path-test]
+            [ataru.hakija.attachment-preview-test]
             [ataru.application-common.hakukohde-specific-questions-test]
             [ataru.application-common.application-field-common-test]
             [ataru.hakija.form-tools-test]
